@@ -7,10 +7,10 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -33,12 +33,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.Login
-import androidx.compose.material.icons.automirrored.outlined.Logout
-import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.automirrored.rounded.Login
+import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.outlined.BookmarkBorder
-import androidx.compose.material.icons.outlined.Shuffle
+import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -66,7 +68,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -87,7 +88,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
-            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.parseColor("#090A0C")),
+            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.parseColor("#0A0B0E")),
         )
         setContent {
             KeptTheme {
@@ -130,11 +131,11 @@ private fun KeptAndroidApp(
     val drawerPromise = drawerPromiseId?.let { id -> state.allPromises.firstOrNull { it.id == id } }
 
     Scaffold(
-        containerColor = KeptColors.StudioBg,
+        containerColor = KeptColors.Canvas,
         snackbarHost = {
             SnackbarHost(
                 hostState = snackbarHostState,
-                modifier = Modifier.padding(bottom = 76.dp),
+                modifier = Modifier.padding(bottom = 84.dp),
             )
         },
     ) { _ ->
@@ -147,10 +148,14 @@ private fun KeptAndroidApp(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center,
                     ) {
-                        CircularProgressIndicator(color = KeptColors.WarmGold)
+                        CircularProgressIndicator(
+                            color = KeptColors.Accent,
+                            strokeWidth = 2.5.dp,
+                            modifier = Modifier.size(30.dp),
+                        )
                         Spacer(modifier = Modifier.height(14.dp))
                         Text(
-                            text = "Loading civic promises…",
+                            text = "Loading promises…",
                             style = MaterialTheme.typography.titleMedium,
                             color = KeptColors.InkSecondary,
                         )
@@ -161,22 +166,15 @@ private fun KeptAndroidApp(
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(horizontal = 28.dp),
+                            .padding(horizontal = 32.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center,
                     ) {
                         Text(
-                            text = "NO MATCHING PROMISES",
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 11.sp,
-                            color = KeptColors.WarmGold,
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
                             text = if (state.roleFilter == RoleFilter.SAVED) {
-                                "You haven’t saved any promises yet."
+                                "No saved promises yet"
                             } else {
-                                "No promises match this filter yet."
+                                "No matching promises"
                             },
                             style = MaterialTheme.typography.headlineSmall,
                             color = KeptColors.InkPrimary,
@@ -185,30 +183,32 @@ private fun KeptAndroidApp(
                         Spacer(modifier = Modifier.height(8.dp))
                         Text(
                             text = if (state.roleFilter == RoleFilter.SAVED) {
-                                "Tap the bookmark icon on any promise to track it here."
+                                "Bookmark any promise in the feed to follow its progress here."
                             } else {
-                                "Clear filters or log the first sourced promise in this category."
+                                "Try clearing your filters or log a new promise with a primary source."
                             },
                             style = MaterialTheme.typography.bodyMedium,
                             color = KeptColors.InkSecondary,
                             textAlign = TextAlign.Center,
                         )
-                        Spacer(modifier = Modifier.height(18.dp))
+                        Spacer(modifier = Modifier.height(20.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             OutlinedButton(
                                 onClick = { vm.resetFilters() },
-                                border = BorderStroke(1.dp, KeptColors.BorderStrong),
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, KeptColors.HairlineStrong),
                             ) {
                                 Text("Reset filters", color = KeptColors.InkPrimary)
                             }
                             Button(
                                 onClick = { postSheetOpen = true },
+                                shape = RoundedCornerShape(12.dp),
                                 colors = ButtonDefaults.buttonColors(
-                                    containerColor = KeptColors.WarmGold,
-                                    contentColor = KeptColors.WarmGoldInk,
+                                    containerColor = KeptColors.Accent,
+                                    contentColor = KeptColors.AccentInk,
                                 ),
                             ) {
-                                Text("Log a Promise", fontWeight = FontWeight.Bold)
+                                Text("New Promise", fontWeight = FontWeight.Bold)
                             }
                         }
                     }
@@ -232,7 +232,7 @@ private fun KeptAndroidApp(
                             isEndorsed = item.id in state.endorsedIds,
                             isOwner = state.user != null && state.user?.uid == item.ownerId,
                             isEndorsing = state.endorsingPromiseId == item.id,
-                            topInsetPadding = PaddingValues(top = if (showStatusBar) 146.dp else 108.dp),
+                            topInsetPadding = PaddingValues(top = if (showStatusBar) 144.dp else 108.dp),
                             bottomInsetPadding = PaddingValues(bottom = 86.dp),
                             onEndorse = { vm.toggleEndorse(activity, item.id) },
                             onOpenSources = { verifyMode ->
@@ -256,21 +256,21 @@ private fun KeptAndroidApp(
                 }
             }
 
-            // Floating Top Bar with Civic Seal Logo + Office Filter Tabs
+            // Clean Minimal Floating Header
             Column(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .fillMaxWidth()
                     .background(
                         Brush.verticalGradient(
-                            0f to Color(0xDC090A0C),
-                            0.78f to Color(0x73090A0C),
+                            0f to Color(0xCC0A0B0E),
+                            0.72f to Color(0x550A0B0E),
                             1f to Color.Transparent,
                         ),
                     )
                     .statusBarsPadding()
-                    .padding(horizontal = 14.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -279,48 +279,69 @@ private fun KeptAndroidApp(
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(9.dp),
                     ) {
                         Image(
                             painter = painterResource(id = R.drawable.ic_kept_seal),
-                            contentDescription = "Kept Civic Seal",
+                            contentDescription = "Kept",
                             modifier = Modifier
-                                .size(30.dp)
+                                .size(28.dp)
                                 .clip(RoundedCornerShape(8.dp)),
                         )
                         Text(
                             text = "Kept",
-                            fontFamily = FontFamily.Serif,
-                            fontSize = 23.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = (-0.6).sp,
+                            fontSize = 21.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            letterSpacing = (-0.7).sp,
                             color = KeptColors.InkPrimary,
                         )
                     }
 
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        TopIconPill(
-                            icon = Icons.Outlined.Tune,
-                            contentDescription = "Filter by status",
-                            showDot = state.statusFilter != StatusFilter.ALL,
-                            onClick = { showStatusBar = !showStatusBar },
-                        )
-                        TopIconPill(
-                            icon = Icons.Outlined.Shuffle,
-                            contentDescription = "Shuffle feed",
-                            onClick = { vm.shuffleFeed() },
-                        )
+                        // Status filter toggle
+                        Surface(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clickable { showStatusBar = !showStatusBar },
+                            shape = CircleShape,
+                            color = if (showStatusBar || state.statusFilter != StatusFilter.ALL) {
+                                KeptColors.GlassMedium
+                            } else {
+                                Color(0x7A12141A)
+                            },
+                            border = BorderStroke(1.dp, KeptColors.Hairline),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Tune,
+                                    contentDescription = "Filter by status",
+                                    tint = KeptColors.InkPrimary,
+                                    modifier = Modifier.size(17.dp),
+                                )
+                                if (state.statusFilter != StatusFilter.ALL) {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .padding(7.dp)
+                                            .size(6.dp)
+                                            .clip(CircleShape)
+                                            .background(KeptColors.Accent),
+                                    )
+                                }
+                            }
+                        }
 
+                        // Account pill
                         val signedInUser = state.user
                         Surface(
                             shape = RoundedCornerShape(999.dp),
-                            color = Color(0xB8111316),
-                            border = BorderStroke(1.dp, KeptColors.BorderSubtle),
+                            color = Color(0x7A12141A),
+                            border = BorderStroke(1.dp, KeptColors.Hairline),
                             modifier = Modifier
-                                .height(34.dp)
+                                .height(36.dp)
                                 .clickable {
                                     if (signedInUser != null) {
                                         vm.signOut()
@@ -330,19 +351,19 @@ private fun KeptAndroidApp(
                                 },
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 11.dp),
+                                modifier = Modifier.padding(horizontal = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
                                 Icon(
                                     imageVector = if (signedInUser != null) {
-                                        Icons.AutoMirrored.Outlined.Logout
+                                        Icons.AutoMirrored.Rounded.Logout
                                     } else {
-                                        Icons.AutoMirrored.Outlined.Login
+                                        Icons.AutoMirrored.Rounded.Login
                                     },
                                     contentDescription = null,
                                     tint = KeptColors.InkPrimary,
-                                    modifier = Modifier.size(14.dp),
+                                    modifier = Modifier.size(15.dp),
                                 )
                                 Text(
                                     text = if (signedInUser != null) {
@@ -359,18 +380,18 @@ private fun KeptAndroidApp(
                     }
                 }
 
-                // Role Filter Strip
+                // Clean Minimal Office Tab Strip (underline style)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(18.dp),
                 ) {
                     RoleFilter.entries.forEach { tab ->
                         val active = state.roleFilter == tab
-                        Surface(
-                            shape = RoundedCornerShape(999.dp),
-                            color = if (active) KeptColors.InkPrimary else Color(0x8F111316),
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(5.dp),
                             modifier = Modifier.clickable {
                                 if (tab == RoleFilter.SAVED && state.user == null) {
                                     vm.signInManually(activity)
@@ -381,39 +402,46 @@ private fun KeptAndroidApp(
                         ) {
                             Text(
                                 text = tab.label,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (active) KeptColors.StudioBg else KeptColors.InkSecondary,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                fontSize = 14.sp,
+                                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                color = if (active) KeptColors.InkPrimary else KeptColors.InkSecondary,
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .width(20.dp)
+                                    .height(2.5.dp)
+                                    .clip(RoundedCornerShape(99.dp))
+                                    .background(if (active) KeptColors.InkPrimary else Color.Transparent),
                             )
                         }
                     }
                 }
 
-                if (showStatusBar) {
+                // Expandable Clean Status Filter Row
+                AnimatedVisibility(visible = showStatusBar) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(7.dp),
                     ) {
                         StatusFilter.entries.forEach { tab ->
                             val active = state.statusFilter == tab
                             Surface(
                                 shape = RoundedCornerShape(999.dp),
-                                color = if (active) KeptColors.InkPrimary else Color(0xB8111316),
+                                color = if (active) KeptColors.InkPrimary else Color(0xA612141A),
                                 border = BorderStroke(
                                     1.dp,
-                                    if (active) Color.Transparent else KeptColors.BorderSubtle,
+                                    if (active) Color.Transparent else KeptColors.Hairline,
                                 ),
                                 modifier = Modifier.clickable { vm.setStatusFilter(tab) },
                             ) {
                                 Text(
                                     text = tab.label,
-                                    fontSize = 11.sp,
+                                    fontSize = 12.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = if (active) KeptColors.StudioBg else KeptColors.InkSecondary,
-                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp),
+                                    color = if (active) KeptColors.Canvas else KeptColors.InkSecondary,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                                 )
                             }
                         }
@@ -421,29 +449,33 @@ private fun KeptAndroidApp(
                 }
             }
 
-            // Bottom Native Navigation Dock
+            // Sleek Modern Bottom Navigation Bar
             Surface(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth(),
-                color = Color(0xEB0A0B0D),
-                border = BorderStroke(0.5.dp, KeptColors.BorderSubtle),
+                color = Color(0xF20A0B0E),
+                border = BorderStroke(0.5.dp, KeptColors.Hairline),
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .navigationBarsPadding()
-                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                        .padding(horizontal = 16.dp, vertical = 9.dp),
                     horizontalArrangement = Arrangement.SpaceAround,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    DockButton(
-                        icon = Icons.Outlined.Shuffle,
+                    ModernDockItem(
+                        icon = if (state.roleFilter != RoleFilter.SAVED) {
+                            Icons.Rounded.Explore
+                        } else {
+                            Icons.Outlined.Explore
+                        },
                         label = "Feed",
                         active = state.roleFilter != RoleFilter.SAVED,
                         onClick = { vm.setRoleFilter(RoleFilter.ALL) },
                     )
-                    DockButton(
+                    ModernDockItem(
                         icon = Icons.Rounded.Verified,
                         label = "Verify",
                         active = false,
@@ -455,24 +487,29 @@ private fun KeptAndroidApp(
                             }
                         },
                     )
-                    Box(
+                    Surface(
                         modifier = Modifier
-                            .width(50.dp)
+                            .width(52.dp)
                             .height(38.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(KeptColors.WarmGold)
                             .clickable { postSheetOpen = true },
-                        contentAlignment = Alignment.Center,
+                        shape = RoundedCornerShape(14.dp),
+                        color = KeptColors.Accent,
                     ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Add,
-                            contentDescription = "Log a new promise",
-                            tint = KeptColors.WarmGoldInk,
-                            modifier = Modifier.size(24.dp),
-                        )
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.Add,
+                                contentDescription = "New promise",
+                                tint = KeptColors.AccentInk,
+                                modifier = Modifier.size(24.dp),
+                            )
+                        }
                     }
-                    DockButton(
-                        icon = Icons.Outlined.BookmarkBorder,
+                    ModernDockItem(
+                        icon = if (state.roleFilter == RoleFilter.SAVED) {
+                            Icons.Rounded.Bookmark
+                        } else {
+                            Icons.Outlined.BookmarkBorder
+                        },
                         label = "Saved",
                         active = state.roleFilter == RoleFilter.SAVED,
                         onClick = {
@@ -537,42 +574,7 @@ private fun KeptAndroidApp(
 }
 
 @Composable
-private fun TopIconPill(
-    icon: ImageVector,
-    contentDescription: String,
-    showDot: Boolean = false,
-    onClick: () -> Unit,
-) {
-    Box(
-        modifier = Modifier
-            .size(34.dp)
-            .clip(CircleShape)
-            .background(Color(0xB8111316))
-            .border(1.dp, KeptColors.BorderSubtle, CircleShape)
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = contentDescription,
-            tint = KeptColors.InkPrimary,
-            modifier = Modifier.size(16.dp),
-        )
-        if (showDot) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(6.dp)
-                    .size(6.dp)
-                    .clip(CircleShape)
-                    .background(KeptColors.WarmGold),
-            )
-        }
-    }
-}
-
-@Composable
-private fun DockButton(
+private fun ModernDockItem(
     icon: ImageVector,
     label: String,
     active: Boolean,
@@ -586,21 +588,21 @@ private fun DockButton(
     }
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(2.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp),
         modifier = Modifier
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 2.dp),
+            .padding(horizontal = 12.dp, vertical = 2.dp),
     ) {
         Icon(
             imageVector = icon,
             contentDescription = label,
             tint = tint,
-            modifier = Modifier.size(20.dp),
+            modifier = Modifier.size(22.dp),
         )
         Text(
             text = label,
             fontSize = 11.sp,
-            fontWeight = FontWeight.SemiBold,
+            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
             color = tint,
         )
     }

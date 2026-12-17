@@ -2,6 +2,7 @@ package com.kept.civic.ui.components
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -18,19 +19,21 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Link
-import androidx.compose.material.icons.outlined.OpenInNew
 import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -51,7 +54,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -63,8 +65,9 @@ import com.kept.civic.model.UrlValidation
 import com.kept.civic.model.formatShortDate
 import com.kept.civic.model.validateSourceUrl
 import com.kept.civic.ui.theme.KeptColors
-import com.kept.civic.ui.theme.badgeBg
-import com.kept.civic.ui.theme.badgeInk
+import com.kept.civic.ui.theme.dotColor
+import com.kept.civic.ui.theme.pillTextColor
+import com.kept.civic.ui.theme.pillTint
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -103,31 +106,33 @@ fun SourcesBottomSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = KeptColors.SheetBg,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        containerColor = KeptColors.Surface,
         contentColor = KeptColors.InkPrimary,
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 18.dp)
-                .padding(bottom = 32.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 34.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
+            // Header
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Top,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Column(modifier = Modifier.weight(1f)) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
-                        text = "${promise.officialRole.label.uppercase()} · ${promise.officialName.uppercase()}",
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 11.sp,
-                        color = KeptColors.WarmGold,
+                        text = "${promise.officialName} · ${promise.location}",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = KeptColors.Accent,
                     )
                     Text(
-                        text = "Source Verification Log",
+                        text = "Verified Sources",
                         style = MaterialTheme.typography.headlineSmall,
                         color = KeptColors.InkPrimary,
                     )
@@ -141,299 +146,297 @@ fun SourcesBottomSheet(
                 }
             }
 
-            // Summary card
+            // Promise Quote + Toggle CTA
             Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = KeptColors.ElevatedBg,
-                border = BorderStroke(1.dp, KeptColors.BorderSubtle),
+                shape = RoundedCornerShape(18.dp),
+                color = KeptColors.SurfaceElevated,
+                border = BorderStroke(1.dp, KeptColors.Hairline),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(
-                    modifier = Modifier.padding(14.dp),
+                    modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Text(
-                        text = "“${promise.title}”",
-                        fontFamily = FontFamily.Serif,
-                        fontSize = 16.sp,
-                        lineHeight = 22.sp,
+                        text = promise.title,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        lineHeight = 21.sp,
                         color = KeptColors.InkPrimary,
                     )
                     Button(
                         onClick = { showForm = !showForm },
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = if (showForm) KeptColors.InputBg else KeptColors.WarmGold,
-                            contentColor = if (showForm) KeptColors.InkSecondary else KeptColors.WarmGoldInk,
+                            containerColor = if (showForm) KeptColors.InputFill else KeptColors.InkPrimary,
+                            contentColor = if (showForm) KeptColors.InkSecondary else KeptColors.Canvas,
                         ),
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(44.dp),
                     ) {
                         Icon(
                             imageVector = if (showForm) Icons.Outlined.Close else Icons.Outlined.Add,
                             contentDescription = null,
-                            modifier = Modifier.size(17.dp),
+                            modifier = Modifier.size(18.dp),
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = if (showForm) "Hide form" else "Submit source confirmation",
-                            fontWeight = FontWeight.SemiBold,
+                            text = if (showForm) "Close verification form" else "Add source confirmation",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp,
                         )
                     }
                 }
             }
 
-            if (showForm) {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = Color(0x18E6C78C),
-                    border = BorderStroke(1.dp, Color(0x3DE6C78C)),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.Top,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Verified,
-                            contentDescription = null,
-                            tint = KeptColors.WarmGold,
-                            modifier = Modifier.size(17.dp),
-                        )
-                        Text(
-                            text = "A public source link is required to confirm whether this goal was completed, remains in progress, or was broken.",
-                            fontSize = 12.sp,
-                            lineHeight = 17.sp,
-                            color = KeptColors.InkSecondary,
-                        )
-                    }
-                }
-
-                Text(
-                    text = "Goal status verdict",
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = KeptColors.InkSecondary,
-                )
-
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    PromiseStatus.entries.forEach { option ->
-                        val selected = verdict == option
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = if (selected) option.badgeBg().copy(alpha = 0.28f) else KeptColors.InputBg,
-                            border = BorderStroke(
-                                1.dp,
-                                if (selected) option.badgeBg() else KeptColors.BorderSubtle,
-                            ),
-                            modifier = Modifier.clickable { verdict = option },
-                        ) {
-                            Text(
-                                text = option.label,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = KeptColors.InkPrimary,
-                                modifier = Modifier.padding(horizontal = 13.dp, vertical = 9.dp),
-                            )
-                        }
-                    }
-                }
-
-                OutlinedTextField(
-                    value = sourceUrl,
-                    onValueChange = { sourceUrl = it },
-                    label = { Text("Confirming source URL *") },
-                    placeholder = { Text("https://city.gov/report-or-news") },
-                    leadingIcon = { Icon(Icons.Outlined.Link, contentDescription = null) },
-                    singleLine = true,
-                    colors = keptFieldColors(),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-
-                when (val check = liveUrlCheck) {
-                    is UrlValidation.Valid -> {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.CheckCircle,
-                                contentDescription = null,
-                                tint = KeptColors.ValidGreen,
-                                modifier = Modifier.size(14.dp),
-                            )
-                            Text(
-                                text = "Source domain verified: ${check.domain}",
-                                fontSize = 12.sp,
-                                color = KeptColors.ValidGreen,
-                            )
-                        }
-                    }
-                    is UrlValidation.Invalid -> {
-                        Text(
-                            text = check.error,
-                            fontSize = 12.sp,
-                            color = KeptColors.ErrorRed,
-                        )
-                    }
-                    null -> Unit
-                }
-
-                OutlinedTextField(
-                    value = sourceTitle,
-                    onValueChange = { if (it.length <= 140) sourceTitle = it },
-                    label = { Text("Source title or outlet *") },
-                    placeholder = { Text("e.g., City Comptroller 2026 Audit or AP News") },
-                    singleLine = true,
-                    colors = keptFieldColors(),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-
-                OutlinedTextField(
-                    value = note,
-                    onValueChange = { if (it.length <= 500) note = it },
-                    label = { Text("Evidence summary *") },
-                    placeholder = { Text("How does this source confirm whether the goal was completed?") },
-                    minLines = 3,
-                    maxLines = 5,
-                    colors = keptFieldColors(),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-
-                error?.let { errMsg ->
+            // Collapsible Source Confirmation Form
+            AnimatedVisibility(visible = showForm) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Surface(
-                        shape = RoundedCornerShape(9.dp),
-                        color = Color(0x33B83333),
-                        border = BorderStroke(1.dp, Color(0x8CB83333)),
+                        shape = RoundedCornerShape(14.dp),
+                        color = KeptColors.AccentSoft,
+                        border = BorderStroke(1.dp, KeptColors.Accent.copy(alpha = 0.28f)),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
+                        Row(
+                            modifier = Modifier.padding(12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Verified,
+                                contentDescription = null,
+                                tint = KeptColors.Accent,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Text(
+                                text = "Include a public link confirming whether this promise was kept, is in progress, or was broken.",
+                                fontSize = 12.sp,
+                                lineHeight = 17.sp,
+                                color = KeptColors.InkPrimary,
+                            )
+                        }
+                    }
+
+                    Text(
+                        text = "Status verdict",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = KeptColors.InkSecondary,
+                    )
+
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        PromiseStatus.entries.forEach { option ->
+                            val selected = verdict == option
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (selected) option.pillTint() else KeptColors.InputFill,
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (selected) option.dotColor() else KeptColors.Hairline,
+                                ),
+                                modifier = Modifier.clickable { verdict = option },
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 13.dp, vertical = 9.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(7.dp)
+                                            .clip(CircleShape)
+                                            .background(option.dotColor()),
+                                    )
+                                    Text(
+                                        text = option.label,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (selected) option.pillTextColor() else KeptColors.InkSecondary,
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    OutlinedTextField(
+                        value = sourceUrl,
+                        onValueChange = { sourceUrl = it },
+                        label = { Text("Source URL *") },
+                        placeholder = { Text("https://city.gov/report-or-article") },
+                        leadingIcon = { Icon(Icons.Outlined.Link, contentDescription = null) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        colors = keptFieldColors(),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+
+                    when (val check = liveUrlCheck) {
+                        is UrlValidation.Valid -> {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.CheckCircle,
+                                    contentDescription = null,
+                                    tint = KeptColors.ValidGreen,
+                                    modifier = Modifier.size(15.dp),
+                                )
+                                Text(
+                                    text = "Verified domain: ${check.domain}",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = KeptColors.ValidGreen,
+                                )
+                            }
+                        }
+                        is UrlValidation.Invalid -> {
+                            Text(text = check.error, fontSize = 12.sp, color = KeptColors.ErrorRed)
+                        }
+                        null -> Unit
+                    }
+
+                    OutlinedTextField(
+                        value = sourceTitle,
+                        onValueChange = { if (it.length <= 140) sourceTitle = it },
+                        label = { Text("Source title or publication *") },
+                        placeholder = { Text("e.g., City Budget Report or Reuters") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        colors = keptFieldColors(),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+
+                    OutlinedTextField(
+                        value = note,
+                        onValueChange = { if (it.length <= 500) note = it },
+                        label = { Text("What does this source confirm? *") },
+                        placeholder = { Text("Briefly summarize the key milestone or evidence...") },
+                        minLines = 3,
+                        maxLines = 5,
+                        shape = RoundedCornerShape(14.dp),
+                        colors = keptFieldColors(),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+
+                    error?.let { errMsg ->
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = KeptColors.BrokenTint,
+                            border = BorderStroke(1.dp, KeptColors.BrokenDot.copy(alpha = 0.5f)),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                text = errMsg,
+                                fontSize = 12.sp,
+                                color = KeptColors.BrokenText,
+                                modifier = Modifier.padding(12.dp),
+                            )
+                        }
+                    }
+
+                    Button(
+                        enabled = !submitting,
+                        onClick = {
+                            val validated = validateSourceUrl(sourceUrl)
+                            if (validated !is UrlValidation.Valid) {
+                                error = (validated as UrlValidation.Invalid).error
+                                return@Button
+                            }
+                            val cleanTitle = sourceTitle.trim()
+                            if (cleanTitle.length < 3) {
+                                error = "Enter a brief source title (3–140 characters)."
+                                return@Button
+                            }
+                            val cleanNote = note.trim()
+                            if (cleanNote.length < 10) {
+                                error = "Explain in 10–500 characters how this source confirms the status."
+                                return@Button
+                            }
+                            error = null
+                            submitting = true
+                            scope.launch {
+                                val ok = onSubmitVerification(
+                                    verdict,
+                                    validated.url,
+                                    cleanTitle,
+                                    validated.domain,
+                                    cleanNote,
+                                )
+                                submitting = false
+                                if (ok) {
+                                    sourceUrl = ""
+                                    sourceTitle = ""
+                                    note = ""
+                                    showForm = false
+                                }
+                            }
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = KeptColors.Accent,
+                            contentColor = KeptColors.AccentInk,
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp),
+                    ) {
                         Text(
-                            text = errMsg,
-                            fontSize = 12.sp,
-                            color = Color(0xFFFFD0D0),
-                            modifier = Modifier.padding(11.dp),
+                            text = when {
+                                submitting -> "Publishing…"
+                                currentUserId != null -> "Publish confirmation"
+                                else -> "Sign in with Google & publish"
+                            },
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.sp,
                         )
                     }
                 }
-
-                Button(
-                    enabled = !submitting,
-                    onClick = {
-                        val validated = validateSourceUrl(sourceUrl)
-                        if (validated !is UrlValidation.Valid) {
-                            error = (validated as UrlValidation.Invalid).error
-                            return@Button
-                        }
-                        val cleanTitle = sourceTitle.trim()
-                        if (cleanTitle.length < 3) {
-                            error = "Enter a brief source title (3–140 characters)."
-                            return@Button
-                        }
-                        val cleanNote = note.trim()
-                        if (cleanNote.length < 10) {
-                            error = "Explain in 10–500 characters how this source confirms the status."
-                            return@Button
-                        }
-                        error = null
-                        submitting = true
-                        scope.launch {
-                            val ok = onSubmitVerification(
-                                verdict,
-                                validated.url,
-                                cleanTitle,
-                                validated.domain,
-                                cleanNote,
-                            )
-                            submitting = false
-                            if (ok) {
-                                sourceUrl = ""
-                                sourceTitle = ""
-                                note = ""
-                                showForm = false
-                            }
-                        }
-                    },
-                    shape = RoundedCornerShape(11.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = KeptColors.WarmGold,
-                        contentColor = KeptColors.WarmGoldInk,
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(46.dp),
-                ) {
-                    Text(
-                        text = when {
-                            submitting -> "Publishing verification…"
-                            currentUserId != null -> "Publish source confirmation"
-                            else -> "Sign in with Google & publish"
-                        },
-                        fontWeight = FontWeight.Bold,
-                    )
-                }
             }
 
-            // Community confirmations
+            HorizontalDivider(color = KeptColors.Hairline)
+
+            // Community Verifications Section
             Text(
-                text = "COMMUNITY CONFIRMATIONS (${verifications.size})",
-                fontFamily = FontFamily.Monospace,
-                fontSize = 11.sp,
-                color = KeptColors.InkMuted,
+                text = "Community confirmations (${verifications.size})",
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = KeptColors.InkSecondary,
             )
 
             if (verifications.isEmpty()) {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = KeptColors.InputBg,
-                    border = BorderStroke(1.dp, KeptColors.BorderSubtle),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(
-                        text = "No follow-up verifications yet. Add a primary source above to confirm whether this goal was completed.",
-                        fontSize = 13.sp,
-                        lineHeight = 19.sp,
-                        color = KeptColors.InkMuted,
-                        modifier = Modifier.padding(14.dp),
-                    )
-                }
+                Text(
+                    text = "No follow-up verifications yet. Be the first to add a primary source confirming whether this goal was completed.",
+                    fontSize = 13.sp,
+                    lineHeight = 19.sp,
+                    color = KeptColors.InkMuted,
+                )
             } else {
                 verifications.forEach { ver ->
                     Surface(
-                        shape = RoundedCornerShape(13.dp),
-                        color = KeptColors.ElevatedBg,
-                        border = BorderStroke(1.dp, KeptColors.BorderSubtle),
+                        shape = RoundedCornerShape(16.dp),
+                        color = KeptColors.SurfaceElevated,
+                        border = BorderStroke(1.dp, KeptColors.Hairline),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Column(
-                            modifier = Modifier.padding(13.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(9.dp),
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(5.dp))
-                                        .background(ver.verdict.badgeBg())
-                                        .padding(horizontal = 7.dp, vertical = 3.dp),
-                                ) {
-                                    Text(
-                                        text = ver.verdict.shortLabel,
-                                        fontFamily = FontFamily.Monospace,
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = ver.verdict.badgeInk(),
-                                    )
-                                }
+                                StatusMiniPill(status = ver.verdict)
                                 Text(
                                     text = "${ver.authorName} · ${formatShortDate(ver.createdAt)}",
-                                    fontFamily = FontFamily.Monospace,
-                                    fontSize = 11.sp,
+                                    fontSize = 12.sp,
                                     color = KeptColors.InkMuted,
                                     modifier = Modifier.weight(1f),
                                     maxLines = 1,
@@ -456,7 +459,7 @@ fun SourcesBottomSheet(
                                 lineHeight = 19.sp,
                                 color = KeptColors.InkPrimary,
                             )
-                            SourceLinkRow(
+                            SourceLinkCard(
                                 domain = ver.sourceDomain,
                                 title = ver.sourceTitle,
                                 onClick = {
@@ -472,49 +475,35 @@ fun SourcesBottomSheet(
                 }
             }
 
-            // Original promise source
+            // Original Source Section
             Text(
-                text = "ORIGINAL PROMISE SOURCE",
-                fontFamily = FontFamily.Monospace,
-                fontSize = 11.sp,
-                color = KeptColors.InkMuted,
+                text = "Original promise source",
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = KeptColors.InkSecondary,
             )
             Surface(
-                shape = RoundedCornerShape(13.dp),
-                color = KeptColors.InputBg,
-                border = BorderStroke(1.dp, KeptColors.BorderSubtle),
+                shape = RoundedCornerShape(16.dp),
+                color = KeptColors.InputFill,
+                border = BorderStroke(1.dp, KeptColors.Hairline),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(
-                    modifier = Modifier.padding(13.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(9.dp),
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(5.dp))
-                                .background(promise.status.badgeBg())
-                                .padding(horizontal = 7.dp, vertical = 3.dp),
-                        ) {
-                            Text(
-                                text = "INITIAL · ${promise.status.shortLabel}",
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = promise.status.badgeInk(),
-                            )
-                        }
+                        StatusMiniPill(status = promise.status)
                         Text(
                             text = "${promise.authorName} · ${formatShortDate(promise.createdAt)}",
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 11.sp,
+                            fontSize = 12.sp,
                             color = KeptColors.InkMuted,
                         )
                     }
-                    SourceLinkRow(
+                    SourceLinkCard(
                         domain = promise.sourceDomain,
                         title = promise.sourceTitle,
                         onClick = {
@@ -532,25 +521,52 @@ fun SourcesBottomSheet(
 }
 
 @Composable
-private fun SourceLinkRow(domain: String, title: String, onClick: () -> Unit) {
+private fun StatusMiniPill(status: PromiseStatus) {
     Surface(
-        shape = RoundedCornerShape(9.dp),
-        color = KeptColors.InputBg,
-        border = BorderStroke(1.dp, KeptColors.BorderSubtle),
+        shape = RoundedCornerShape(999.dp),
+        color = status.pillTint(),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(6.dp)
+                    .clip(CircleShape)
+                    .background(status.dotColor()),
+            )
+            Text(
+                text = status.label,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = status.pillTextColor(),
+            )
+        }
+    }
+}
+
+@Composable
+private fun SourceLinkCard(domain: String, title: String, onClick: () -> Unit) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = KeptColors.Canvas,
+        border = BorderStroke(1.dp, KeptColors.Hairline),
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(7.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text(
                 text = domain,
-                fontFamily = FontFamily.Monospace,
-                fontSize = 11.sp,
-                color = KeptColors.WarmGold,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = KeptColors.Accent,
             )
             Text(
                 text = title,
@@ -561,10 +577,10 @@ private fun SourceLinkRow(domain: String, title: String, onClick: () -> Unit) {
                 modifier = Modifier.weight(1f),
             )
             Icon(
-                imageVector = Icons.Outlined.OpenInNew,
-                contentDescription = "Open source link",
+                imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                contentDescription = "Open link",
                 tint = KeptColors.InkSecondary,
-                modifier = Modifier.size(14.dp),
+                modifier = Modifier.size(15.dp),
             )
         }
     }
@@ -572,13 +588,13 @@ private fun SourceLinkRow(domain: String, title: String, onClick: () -> Unit) {
 
 @Composable
 fun keptFieldColors() = OutlinedTextFieldDefaults.colors(
-    focusedBorderColor = KeptColors.WarmGold,
-    unfocusedBorderColor = KeptColors.BorderSubtle,
-    focusedContainerColor = KeptColors.InputBg,
-    unfocusedContainerColor = KeptColors.InputBg,
+    focusedBorderColor = KeptColors.Accent,
+    unfocusedBorderColor = KeptColors.Hairline,
+    focusedContainerColor = KeptColors.InputFill,
+    unfocusedContainerColor = KeptColors.InputFill,
     focusedTextColor = KeptColors.InkPrimary,
     unfocusedTextColor = KeptColors.InkPrimary,
-    focusedLabelColor = KeptColors.WarmGold,
+    focusedLabelColor = KeptColors.Accent,
     unfocusedLabelColor = KeptColors.InkSecondary,
-    cursorColor = KeptColors.WarmGold,
+    cursorColor = KeptColors.Accent,
 )

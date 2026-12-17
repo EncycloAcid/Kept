@@ -12,98 +12,122 @@ import androidx.compose.ui.unit.sp
 import com.kept.civic.model.PromiseStatus
 
 object KeptColors {
-    val StudioBg = Color(0xFF090A0C)
-    val CardBg = Color(0xFF111316)
-    val SheetBg = Color(0xFF15171B)
-    val ElevatedBg = Color(0xFF1C1F24)
-    val InputBg = Color(0xFF101215)
+    val Canvas = Color(0xFF0A0B0E)
+    val Surface = Color(0xFF12141A)
+    val SurfaceElevated = Color(0xFF1A1D25)
+    val InputFill = Color(0xFF161920)
 
-    val InkPrimary = Color(0xFFF6F3EC)
-    val InkSecondary = Color(0xFFC4BEB3)
-    val InkMuted = Color(0xFF8B867D)
+    val GlassLight = Color(0x1AFFFFFF)
+    val GlassMedium = Color(0x26FFFFFF)
+    val GlassDark = Color(0xA60E1015)
 
-    val BorderSubtle = Color(0x1CF6F3EC)
-    val BorderStrong = Color(0x38F6F3EC)
+    val InkPrimary = Color(0xFFFAFAFC)
+    val InkSecondary = Color(0xFFB4B9C5)
+    val InkMuted = Color(0xFF7B8291)
 
-    val WarmGold = Color(0xFFE6C78C)
-    val WarmGoldInk = Color(0xFF111316)
+    val Hairline = Color(0x18FFFFFF)
+    val HairlineStrong = Color(0x30FFFFFF)
 
-    val StatusKeptBg = Color(0xFF178658)
-    val StatusKeptInk = Color(0xFFEFAFA2).copy(alpha = 0f).let { Color(0xFFEAFAF2) }
+    // Primary modern civic accent (crisp emerald)
+    val Accent = Color(0xFF10B981)
+    val AccentSoft = Color(0x2410B981)
+    val AccentInk = Color(0xFF032219)
 
-    val StatusProgressBg = Color(0xFFB97515)
-    val StatusProgressInk = Color(0xFFFFF7E8)
+    // Semantic status colors
+    val KeptDot = Color(0xFF10B981)
+    val KeptTint = Color(0x2E10B981)
+    val KeptText = Color(0xFFA7F3D0)
 
-    val StatusBrokenBg = Color(0xFFB83333)
-    val StatusBrokenInk = Color(0xFFFFECEC)
+    val ProgressDot = Color(0xFFF59E0B)
+    val ProgressTint = Color(0x2EF59E0B)
+    val ProgressText = Color(0xFFFDE68A)
 
-    val StatusPendingBg = Color(0xFF49525E)
-    val StatusPendingInk = Color(0xFFEDF1F5)
+    val BrokenDot = Color(0xFFEF4444)
+    val BrokenTint = Color(0x2EEF4444)
+    val BrokenText = Color(0xFFFECACA)
 
-    val ValidGreen = Color(0xFF6CE0A9)
-    val ErrorRed = Color(0xFFFF9C9C)
+    val PendingDot = Color(0xFF94A3B8)
+    val PendingTint = Color(0x2E94A3B8)
+    val PendingText = Color(0xFFE2E8F0)
+
+    val ValidGreen = Color(0xFF34D399)
+    val ErrorRed = Color(0xFFF87171)
 }
 
-fun PromiseStatus.badgeBg(): Color = when (this) {
-    PromiseStatus.KEPT -> KeptColors.StatusKeptBg
-    PromiseStatus.IN_PROGRESS -> KeptColors.StatusProgressBg
-    PromiseStatus.BROKEN -> KeptColors.StatusBrokenBg
-    PromiseStatus.PENDING -> KeptColors.StatusPendingBg
+fun PromiseStatus.dotColor(): Color = when (this) {
+    PromiseStatus.KEPT -> KeptColors.KeptDot
+    PromiseStatus.IN_PROGRESS -> KeptColors.ProgressDot
+    PromiseStatus.BROKEN -> KeptColors.BrokenDot
+    PromiseStatus.PENDING -> KeptColors.PendingDot
 }
 
-fun PromiseStatus.badgeInk(): Color = when (this) {
-    PromiseStatus.KEPT -> KeptColors.StatusKeptInk
-    PromiseStatus.IN_PROGRESS -> KeptColors.StatusProgressInk
-    PromiseStatus.BROKEN -> KeptColors.StatusBrokenInk
-    PromiseStatus.PENDING -> KeptColors.StatusPendingInk
+fun PromiseStatus.pillTint(): Color = when (this) {
+    PromiseStatus.KEPT -> KeptColors.KeptTint
+    PromiseStatus.IN_PROGRESS -> KeptColors.ProgressTint
+    PromiseStatus.BROKEN -> KeptColors.BrokenTint
+    PromiseStatus.PENDING -> KeptColors.PendingTint
+}
+
+fun PromiseStatus.pillTextColor(): Color = when (this) {
+    PromiseStatus.KEPT -> KeptColors.KeptText
+    PromiseStatus.IN_PROGRESS -> KeptColors.ProgressText
+    PromiseStatus.BROKEN -> KeptColors.BrokenText
+    PromiseStatus.PENDING -> KeptColors.PendingText
 }
 
 private val KeptDarkScheme = darkColorScheme(
-    primary = KeptColors.WarmGold,
-    onPrimary = KeptColors.WarmGoldInk,
-    secondary = KeptColors.StatusKeptBg,
-    onSecondary = KeptColors.StatusKeptInk,
-    background = KeptColors.StudioBg,
+    primary = KeptColors.Accent,
+    onPrimary = KeptColors.AccentInk,
+    secondary = KeptColors.InkPrimary,
+    onSecondary = KeptColors.Canvas,
+    background = KeptColors.Canvas,
     onBackground = KeptColors.InkPrimary,
-    surface = KeptColors.SheetBg,
+    surface = KeptColors.Surface,
     onSurface = KeptColors.InkPrimary,
-    surfaceVariant = KeptColors.ElevatedBg,
+    surfaceVariant = KeptColors.SurfaceElevated,
     onSurfaceVariant = KeptColors.InkSecondary,
-    outline = KeptColors.BorderSubtle,
+    outline = KeptColors.Hairline,
 )
 
 private val KeptTypography = Typography(
     displaySmall = TextStyle(
-        fontFamily = FontFamily.Serif,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 26.sp,
-        lineHeight = 31.sp,
-        letterSpacing = (-0.5).sp,
+        fontFamily = FontFamily.SansSerif,
+        fontWeight = FontWeight.Bold,
+        fontSize = 27.sp,
+        lineHeight = 32.sp,
+        letterSpacing = (-0.7).sp,
     ),
     headlineSmall = TextStyle(
-        fontFamily = FontFamily.Serif,
-        fontWeight = FontWeight.SemiBold,
+        fontFamily = FontFamily.SansSerif,
+        fontWeight = FontWeight.Bold,
         fontSize = 22.sp,
         lineHeight = 27.sp,
-        letterSpacing = (-0.3).sp,
+        letterSpacing = (-0.5).sp,
     ),
     titleMedium = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.SemiBold,
         fontSize = 15.sp,
         lineHeight = 20.sp,
+        letterSpacing = (-0.1).sp,
     ),
     bodyMedium = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Normal,
         fontSize = 14.sp,
-        lineHeight = 20.sp,
+        lineHeight = 21.sp,
     ),
     labelMedium = TextStyle(
-        fontFamily = FontFamily.Monospace,
+        fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Medium,
+        fontSize = 12.sp,
+        letterSpacing = 0.1.sp,
+    ),
+    labelSmall = TextStyle(
+        fontFamily = FontFamily.SansSerif,
+        fontWeight = FontWeight.SemiBold,
         fontSize = 11.sp,
-        letterSpacing = 0.5.sp,
+        letterSpacing = 0.3.sp,
     ),
 )
 

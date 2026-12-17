@@ -23,7 +23,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Link
-import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -47,7 +47,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -104,31 +103,32 @@ fun PostPromiseBottomSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = KeptColors.SheetBg,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        containerColor = KeptColors.Surface,
         contentColor = KeptColors.InkPrimary,
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 18.dp)
-                .padding(bottom = 32.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 34.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Top,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Column(modifier = Modifier.weight(1f)) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
-                        text = "NEW CIVIC RECORD",
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 11.sp,
-                        color = KeptColors.WarmGold,
+                        text = "Source-backed submission",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = KeptColors.Accent,
                     )
                     Text(
-                        text = "Log a Public Promise",
+                        text = "New Promise",
                         style = MaterialTheme.typography.headlineSmall,
                         color = KeptColors.InkPrimary,
                     )
@@ -143,27 +143,27 @@ fun PostPromiseBottomSheet(
             }
 
             Surface(
-                shape = RoundedCornerShape(10.dp),
-                color = Color(0x18E6C78C),
-                border = BorderStroke(1.dp, Color(0x3DE6C78C)),
+                shape = RoundedCornerShape(14.dp),
+                color = KeptColors.AccentSoft,
+                border = BorderStroke(1.dp, KeptColors.Accent.copy(alpha = 0.28f)),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Row(
-                    modifier = Modifier.padding(11.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.Top,
+                    modifier = Modifier.padding(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Shield,
+                        imageVector = Icons.Rounded.Verified,
                         contentDescription = null,
-                        tint = KeptColors.WarmGold,
-                        modifier = Modifier.size(16.dp),
+                        tint = KeptColors.Accent,
+                        modifier = Modifier.size(18.dp),
                     )
                     Text(
-                        text = "Every promise on Kept requires a verifiable primary source URL.",
+                        text = "Every promise requires a verifiable source URL confirming the commitment.",
                         fontSize = 12.sp,
                         lineHeight = 17.sp,
-                        color = KeptColors.InkSecondary,
+                        color = KeptColors.InkPrimary,
                     )
                 }
             }
@@ -174,6 +174,7 @@ fun PostPromiseBottomSheet(
                 label = { Text("Official or City *") },
                 placeholder = { Text("e.g., Mayor Karen Bass or City of Denver") },
                 singleLine = true,
+                shape = RoundedCornerShape(14.dp),
                 colors = keptFieldColors(),
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -184,17 +185,18 @@ fun PostPromiseBottomSheet(
                 label = { Text("Location *") },
                 placeholder = { Text("e.g., Denver, CO") },
                 singleLine = true,
+                shape = RoundedCornerShape(14.dp),
                 colors = keptFieldColors(),
                 modifier = Modifier.fillMaxWidth(),
             )
 
-            SectionLabel("Office level")
+            ModernSectionLabel("Office")
             FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 OfficialRole.entries.forEach { role ->
-                    SelectableChip(
+                    ModernSelectablePill(
                         label = role.label,
                         selected = officialRole == role,
                         onClick = { officialRole = role },
@@ -202,13 +204,13 @@ fun PostPromiseBottomSheet(
                 }
             }
 
-            SectionLabel("Policy area")
+            ModernSectionLabel("Topic")
             FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 PolicyCategory.entries.forEach { cat ->
-                    SelectableChip(
+                    ModernSelectablePill(
                         label = cat.label,
                         selected = category == cat,
                         onClick = { category = cat },
@@ -219,10 +221,10 @@ fun PostPromiseBottomSheet(
             OutlinedTextField(
                 value = title,
                 onValueChange = { if (it.length <= 160) title = it },
-                label = { Text("Promised goal headline * (${title.length}/160)") },
+                label = { Text("Promise headline * (${title.length}/160)") },
                 placeholder = { Text("e.g., Build 40 miles of protected bike lanes by 2027") },
-                singleLine = false,
                 maxLines = 3,
+                shape = RoundedCornerShape(14.dp),
                 colors = keptFieldColors(),
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -234,6 +236,7 @@ fun PostPromiseBottomSheet(
                 placeholder = { Text("Specific benchmark, budget, or deliverable confirming completion") },
                 minLines = 3,
                 maxLines = 5,
+                shape = RoundedCornerShape(14.dp),
                 colors = keptFieldColors(),
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -244,14 +247,15 @@ fun PostPromiseBottomSheet(
                 label = { Text("Target deadline *") },
                 placeholder = { Text("2027-12-31 or Q4 2027") },
                 singleLine = true,
+                shape = RoundedCornerShape(14.dp),
                 colors = keptFieldColors(),
                 modifier = Modifier.fillMaxWidth(),
             )
 
-            SectionLabel("Current status")
+            ModernSectionLabel("Current status")
             FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 listOf(
                     PromiseStatus.PENDING,
@@ -259,7 +263,7 @@ fun PostPromiseBottomSheet(
                     PromiseStatus.KEPT,
                     PromiseStatus.BROKEN,
                 ).forEach { st ->
-                    SelectableChip(
+                    ModernSelectablePill(
                         label = st.label,
                         selected = status == st,
                         onClick = { status = st },
@@ -274,6 +278,7 @@ fun PostPromiseBottomSheet(
                 placeholder = { Text("https://official.gov/announcement-or-report") },
                 leadingIcon = { Icon(Icons.Outlined.Link, contentDescription = null) },
                 singleLine = true,
+                shape = RoundedCornerShape(14.dp),
                 colors = keptFieldColors(),
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -282,17 +287,18 @@ fun PostPromiseBottomSheet(
                 is UrlValidation.Valid -> {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.CheckCircle,
                             contentDescription = null,
                             tint = KeptColors.ValidGreen,
-                            modifier = Modifier.size(14.dp),
+                            modifier = Modifier.size(15.dp),
                         )
                         Text(
-                            text = "Source domain verified: ${check.domain}",
+                            text = "Verified domain: ${check.domain}",
                             fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
                             color = KeptColors.ValidGreen,
                         )
                     }
@@ -309,11 +315,12 @@ fun PostPromiseBottomSheet(
                 label = { Text("Source title *") },
                 placeholder = { Text("e.g., Official City Budget Brief or Reuters") },
                 singleLine = true,
+                shape = RoundedCornerShape(14.dp),
                 colors = keptFieldColors(),
                 modifier = Modifier.fillMaxWidth(),
             )
 
-            SectionLabel("Card visual atmosphere")
+            ModernSectionLabel("Card backdrop")
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -323,12 +330,12 @@ fun PostPromiseBottomSheet(
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .height(68.dp)
-                            .clip(RoundedCornerShape(10.dp))
+                            .height(72.dp)
+                            .clip(RoundedCornerShape(14.dp))
                             .border(
                                 width = 2.dp,
-                                color = if (selected) KeptColors.WarmGold else Color.Transparent,
-                                shape = RoundedCornerShape(10.dp),
+                                color = if (selected) KeptColors.Accent else Color.Transparent,
+                                shape = RoundedCornerShape(14.dp),
                             )
                             .clickable { backdropKey = option },
                     ) {
@@ -342,8 +349,8 @@ fun PostPromiseBottomSheet(
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
                                 .fillMaxWidth()
-                                .background(Color(0xC7090A0C))
-                                .padding(vertical = 3.dp, horizontal = 4.dp),
+                                .background(Color(0xBF0A0B0E))
+                                .padding(vertical = 4.dp, horizontal = 5.dp),
                         ) {
                             Text(
                                 text = option.label,
@@ -359,16 +366,16 @@ fun PostPromiseBottomSheet(
 
             error?.let { errMsg ->
                 Surface(
-                    shape = RoundedCornerShape(9.dp),
-                    color = Color(0x33B83333),
-                    border = BorderStroke(1.dp, Color(0x8CB83333)),
+                    shape = RoundedCornerShape(12.dp),
+                    color = KeptColors.BrokenTint,
+                    border = BorderStroke(1.dp, KeptColors.BrokenDot.copy(alpha = 0.5f)),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(
                         text = errMsg,
                         fontSize = 12.sp,
-                        color = Color(0xFFFFD0D0),
-                        modifier = Modifier.padding(11.dp),
+                        color = KeptColors.BrokenText,
+                        modifier = Modifier.padding(12.dp),
                     )
                 }
             }
@@ -437,22 +444,23 @@ fun PostPromiseBottomSheet(
                         if (ok) onDismiss()
                     }
                 },
-                shape = RoundedCornerShape(11.dp),
+                shape = RoundedCornerShape(14.dp),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = KeptColors.WarmGold,
-                    contentColor = KeptColors.WarmGoldInk,
+                    containerColor = KeptColors.Accent,
+                    contentColor = KeptColors.AccentInk,
                 ),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(46.dp),
+                    .height(48.dp),
             ) {
                 Text(
                     text = when {
-                        submitting -> "Publishing promise…"
-                        isSignedIn -> "Publish to Kept feed"
+                        submitting -> "Publishing…"
+                        isSignedIn -> "Publish promise"
                         else -> "Sign in with Google & publish"
                     },
                     fontWeight = FontWeight.Bold,
+                    fontSize = 14.sp,
                 )
             }
         }
@@ -460,29 +468,29 @@ fun PostPromiseBottomSheet(
 }
 
 @Composable
-private fun SectionLabel(text: String) {
+private fun ModernSectionLabel(text: String) {
     Text(
         text = text,
-        fontSize = 12.sp,
+        fontSize = 13.sp,
         fontWeight = FontWeight.SemiBold,
         color = KeptColors.InkSecondary,
     )
 }
 
 @Composable
-private fun SelectableChip(label: String, selected: Boolean, onClick: () -> Unit) {
+private fun ModernSelectablePill(label: String, selected: Boolean, onClick: () -> Unit) {
     Surface(
         shape = RoundedCornerShape(999.dp),
-        color = if (selected) KeptColors.InkPrimary else KeptColors.InputBg,
-        border = BorderStroke(1.dp, if (selected) Color.Transparent else KeptColors.BorderSubtle),
+        color = if (selected) KeptColors.InkPrimary else KeptColors.InputFill,
+        border = BorderStroke(1.dp, if (selected) Color.Transparent else KeptColors.Hairline),
         modifier = Modifier.clickable(onClick = onClick),
     ) {
         Text(
             text = label,
             fontSize = 12.sp,
             fontWeight = FontWeight.SemiBold,
-            color = if (selected) KeptColors.StudioBg else KeptColors.InkSecondary,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+            color = if (selected) KeptColors.Canvas else KeptColors.InkSecondary,
+            modifier = Modifier.padding(horizontal = 13.dp, vertical = 8.dp),
         )
     }
 }

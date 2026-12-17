@@ -2,10 +2,11 @@ package com.kept.civic.ui.components
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,18 +23,14 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.OpenInNew
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.outlined.BookmarkBorder
-import androidx.compose.material.icons.outlined.CalendarToday
 import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.Description
-import androidx.compose.material.icons.outlined.LocationOn
+import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Shuffle
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.Verified
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -52,17 +49,16 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kept.civic.model.CivicPromise
 import com.kept.civic.model.SourceVerification
-import com.kept.civic.model.formatShortDate
 import com.kept.civic.ui.theme.KeptColors
-import com.kept.civic.ui.theme.badgeBg
-import com.kept.civic.ui.theme.badgeInk
+import com.kept.civic.ui.theme.dotColor
+import com.kept.civic.ui.theme.pillTextColor
+import com.kept.civic.ui.theme.pillTint
 
 @Composable
 fun PromiseReelSlide(
@@ -93,11 +89,21 @@ fun PromiseReelSlide(
     val activeSourceTitle = latestVer?.sourceTitle ?: promise.sourceTitle
     val totalSources = verifications.size + 1
 
+    val bookmarkBg by animateColorAsState(
+        targetValue = if (isEndorsed) KeptColors.Accent else Color(0x8A12141A),
+        label = "bookmarkBg",
+    )
+    val bookmarkTint by animateColorAsState(
+        targetValue = if (isEndorsed) KeptColors.AccentInk else KeptColors.InkPrimary,
+        label = "bookmarkTint",
+    )
+
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(KeptColors.CardBg),
+            .background(KeptColors.Canvas),
     ) {
+        // Full-bleed atmospheric backdrop
         Image(
             painter = painterResource(id = promise.backdropKey.drawableRes),
             contentDescription = null,
@@ -105,16 +111,17 @@ fun PromiseReelSlide(
             modifier = Modifier.fillMaxSize(),
         )
 
+        // Smooth modern cinema scrim: open upper half, crisp deep anchor below
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
-                        0.0f to Color(0x94090A0C),
-                        0.28f to Color(0x28090A0C),
-                        0.56f to Color(0xB3090A0C),
-                        0.82f to Color(0xF2090A0C),
-                        1.0f to Color(0xFA090A0C),
+                        0.0f to Color(0x880A0B0E),
+                        0.26f to Color(0x180A0B0E),
+                        0.50f to Color(0x700A0B0E),
+                        0.76f to Color(0xE80A0B0E),
+                        1.0f to Color(0xFA0A0B0E),
                     ),
                 ),
         )
@@ -124,164 +131,110 @@ fun PromiseReelSlide(
                 .fillMaxSize()
                 .padding(topInsetPadding)
                 .padding(bottomInsetPadding)
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.SpaceBetween,
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.Bottom,
         ) {
-            // Top Meta Tags + Counter
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    MetaChip(text = promise.officialRole.label.uppercase(), highlighted = true)
-                    MetaChip(text = promise.category.label.uppercase(), highlighted = false)
-                }
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(Color(0x9E0F1114))
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
-                ) {
-                    Text(
-                        text = "${(index + 1).toString().padStart(2, '0')} / ${total.toString().padStart(2, '0')}",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = KeptColors.InkSecondary,
-                    )
-                }
-            }
-
-            // Bottom Copy Column + Right Vertical TikTok Rail
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.Bottom,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
             ) {
+                // Main Content Column
                 Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .animateContentSize(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    // Status stamp + source count
+                    // Status Pill + Category + Counter
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(5.dp))
-                                .background(effectiveStatus.badgeBg())
-                                .padding(horizontal = 9.dp, vertical = 4.dp),
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = effectiveStatus.pillTint(),
+                            border = BorderStroke(1.dp, effectiveStatus.dotColor().copy(alpha = 0.42f)),
                         ) {
-                            Text(
-                                text = effectiveStatus.shortLabel,
-                                fontFamily = FontFamily.Monospace,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 11.sp,
-                                letterSpacing = 0.8.sp,
-                                color = effectiveStatus.badgeInk(),
-                            )
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(6.dp)
+                                        .clip(CircleShape)
+                                        .background(effectiveStatus.dotColor()),
+                                )
+                                Text(
+                                    text = effectiveStatus.label,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = effectiveStatus.pillTextColor(),
+                                )
+                            }
                         }
 
-                        Row(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .clickable { onOpenSources(false) }
-                                .padding(horizontal = 4.dp, vertical = 2.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = KeptColors.GlassLight,
+                            modifier = Modifier.clickable { onOpenSources(false) },
                         ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Description,
-                                contentDescription = null,
-                                tint = KeptColors.WarmGold,
-                                modifier = Modifier.size(14.dp),
-                            )
                             Text(
-                                text = "$totalSources ${if (totalSources == 1) "verified source" else "verified sources"}",
+                                text = "$totalSources ${if (totalSources == 1) "source" else "sources"}",
                                 fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = KeptColors.WarmGold,
+                                fontWeight = FontWeight.Medium,
+                                color = KeptColors.InkPrimary,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                             )
                         }
-                    }
 
-                    // Official & Location
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    ) {
                         Text(
-                            text = promise.officialName,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = KeptColors.InkPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(text = "·", color = KeptColors.InkMuted)
-                        Icon(
-                            imageVector = Icons.Outlined.LocationOn,
-                            contentDescription = null,
-                            tint = KeptColors.InkSecondary,
-                            modifier = Modifier.size(13.dp),
-                        )
-                        Text(
-                            text = promise.location,
-                            fontSize = 13.sp,
-                            color = KeptColors.InkSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                            text = "${index + 1}/$total",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = KeptColors.InkMuted,
                         )
                     }
 
-                    // Promise Headline
+                    // Official & Location Metadata
+                    Text(
+                        text = "${promise.officialName}  ·  ${promise.location}  ·  ${promise.officialRole.label}",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = KeptColors.InkSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+
+                    // Hero Promise Headline
                     Text(
                         text = promise.title,
-                        style = MaterialTheme.typography.headlineSmall,
+                        style = MaterialTheme.typography.displaySmall,
                         color = KeptColors.InkPrimary,
                     )
 
-                    // Measurable Details
+                    // Expandable Measurable Details
                     Text(
                         text = promise.details,
                         style = MaterialTheme.typography.bodyMedium,
                         color = KeptColors.InkSecondary,
-                        maxLines = if (expanded) 12 else 3,
+                        maxLines = if (expanded) 12 else 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.clickable { expanded = !expanded },
+                    )
+
+                    // Concise target & category footer
+                    Text(
+                        text = "${promise.category.label}  ·  Target ${promise.targetDate}  ·  Posted by ${promise.authorName}",
+                        fontSize = 12.sp,
+                        color = KeptColors.InkMuted,
+                        maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    if (promise.details.length > 135) {
-                        Text(
-                            text = if (expanded) "Show less" else "Read full promise",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = KeptColors.WarmGold,
-                            modifier = Modifier.clickable { expanded = !expanded },
-                        )
-                    }
 
-                    // Target & Author Submeta
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.CalendarToday,
-                            contentDescription = null,
-                            tint = KeptColors.InkMuted,
-                            modifier = Modifier.size(12.dp),
-                        )
-                        Text(
-                            text = "Target ${promise.targetDate} · ${promise.authorName} · ${
-                                formatShortDate(latestVer?.createdAt ?: promise.updatedAt)
-                            }",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = KeptColors.InkMuted,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-
-                    // Clickable Primary Source Card
+                    // Sleek Frosted Primary Source Pill
                     Surface(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -292,39 +245,52 @@ fun PromiseReelSlide(
                                     )
                                 }
                             },
-                        shape = RoundedCornerShape(13.dp),
-                        color = Color(0xD4191C21),
-                        border = BorderStroke(1.dp, KeptColors.BorderSubtle),
+                        shape = RoundedCornerShape(16.dp),
+                        color = Color(0xCC161922),
+                        border = BorderStroke(1.dp, KeptColors.Hairline),
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            modifier = Modifier.padding(horizontal = 13.dp, vertical = 11.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(KeptColors.GlassLight),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Language,
+                                    contentDescription = null,
+                                    tint = KeptColors.Accent,
+                                    modifier = Modifier.size(17.dp),
+                                )
+                            }
                             Column(
                                 modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                                verticalArrangement = Arrangement.spacedBy(1.dp),
                             ) {
                                 Text(
-                                    text = "${if (latestVer != null) "LATEST CONFIRMING SOURCE" else "PRIMARY SOURCE"} · ${activeSourceDomain.uppercase()}",
-                                    fontFamily = FontFamily.Monospace,
-                                    fontSize = 10.sp,
-                                    color = KeptColors.WarmGold,
+                                    text = activeSourceDomain,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = KeptColors.Accent,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
                                     text = activeSourceTitle,
                                     fontSize = 13.sp,
-                                    fontWeight = FontWeight.SemiBold,
+                                    fontWeight = FontWeight.Medium,
                                     color = KeptColors.InkPrimary,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }
-                            Spacer(modifier = Modifier.width(8.dp))
                             Icon(
-                                imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
+                                imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
                                 contentDescription = "Open source",
                                 tint = KeptColors.InkSecondary,
                                 modifier = Modifier.size(16.dp),
@@ -332,127 +298,134 @@ fun PromiseReelSlide(
                         }
                     }
 
-                    // Primary Verify CTA + Owner Delete
+                    // Clean Action Row: Confirm Status + Owner Delete
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Button(
-                            onClick = { onOpenSources(true) },
+                        Surface(
                             modifier = Modifier
                                 .weight(1f)
-                                .height(42.dp),
-                            shape = RoundedCornerShape(11.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = Color(0x28E6C78C),
-                                contentColor = KeptColors.InkPrimary,
-                            ),
-                            border = BorderStroke(1.dp, Color(0x66E6C78C)),
-                            contentPadding = PaddingValues(horizontal = 12.dp),
+                                .height(44.dp)
+                                .clickable { onOpenSources(true) },
+                            shape = RoundedCornerShape(14.dp),
+                            color = KeptColors.InkPrimary,
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Verified,
-                                contentDescription = null,
-                                tint = KeptColors.WarmGold,
-                                modifier = Modifier.size(16.dp),
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "Add source to confirm status",
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Verified,
+                                    contentDescription = null,
+                                    tint = KeptColors.Canvas,
+                                    modifier = Modifier.size(17.dp),
+                                )
+                                Spacer(modifier = Modifier.width(7.dp))
+                                Text(
+                                    text = "Confirm with source",
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = KeptColors.Canvas,
+                                    maxLines = 1,
+                                )
+                            }
                         }
 
                         if (isOwner && !confirmDelete) {
-                            Box(
+                            Surface(
                                 modifier = Modifier
-                                    .size(42.dp)
-                                    .clip(RoundedCornerShape(11.dp))
-                                    .background(Color(0xB3111316))
-                                    .border(1.dp, KeptColors.BorderSubtle, RoundedCornerShape(11.dp))
+                                    .size(44.dp)
                                     .clickable { confirmDelete = true },
-                                contentAlignment = Alignment.Center,
+                                shape = RoundedCornerShape(14.dp),
+                                color = Color(0x99161922),
+                                border = BorderStroke(1.dp, KeptColors.Hairline),
                             ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.DeleteOutline,
-                                    contentDescription = "Delete promise",
-                                    tint = KeptColors.InkSecondary,
-                                    modifier = Modifier.size(18.dp),
-                                )
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.DeleteOutline,
+                                        contentDescription = "Delete promise",
+                                        tint = KeptColors.InkSecondary,
+                                        modifier = Modifier.size(19.dp),
+                                    )
+                                }
                             }
                         } else if (isOwner && confirmDelete) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Box(
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Surface(
                                     modifier = Modifier
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(KeptColors.StatusBrokenBg)
+                                        .height(44.dp)
                                         .clickable {
                                             confirmDelete = false
                                             onDelete()
-                                        }
-                                        .padding(horizontal = 10.dp, vertical = 10.dp),
+                                        },
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = KeptColors.BrokenDot,
                                 ) {
-                                    Text(
-                                        text = "Delete",
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = KeptColors.StatusBrokenInk,
-                                    )
+                                    Box(
+                                        modifier = Modifier.padding(horizontal = 12.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(
+                                            text = "Delete",
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color.White,
+                                        )
+                                    }
                                 }
-                                Box(
+                                Surface(
                                     modifier = Modifier
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(KeptColors.ElevatedBg)
-                                        .clickable { confirmDelete = false }
-                                        .padding(horizontal = 9.dp, vertical = 10.dp),
+                                        .height(44.dp)
+                                        .clickable { confirmDelete = false },
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = KeptColors.SurfaceElevated,
                                 ) {
-                                    Text(
-                                        text = "No",
-                                        fontSize = 12.sp,
-                                        color = KeptColors.InkSecondary,
-                                    )
+                                    Box(
+                                        modifier = Modifier.padding(horizontal = 10.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(
+                                            text = "Cancel",
+                                            fontSize = 12.sp,
+                                            color = KeptColors.InkSecondary,
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
                 }
 
-                // Right-Hand Vertical Action Rail
+                // Minimal Modern Vertical Action Rail (4 crisp buttons)
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
                     modifier = Modifier.padding(bottom = 2.dp),
                 ) {
-                    ActionRailButton(
+                    ModernRailAction(
                         icon = if (isEndorsed) Icons.Rounded.Bookmark else Icons.Outlined.BookmarkBorder,
                         label = displayEndorseCount.toString(),
-                        containerColor = if (isEndorsed) KeptColors.StatusKeptBg else Color(0xB0111316),
-                        iconTint = if (isEndorsed) KeptColors.StatusKeptInk else KeptColors.InkPrimary,
+                        bg = bookmarkBg,
+                        tint = bookmarkTint,
                         enabled = !isEndorsing,
                         onClick = onEndorse,
                     )
-                    ActionRailButton(
-                        icon = Icons.Outlined.Description,
+                    ModernRailAction(
+                        icon = Icons.Rounded.Verified,
                         label = totalSources.toString(),
+                        bg = Color(0x8A12141A),
+                        tint = KeptColors.Accent,
                         onClick = { onOpenSources(false) },
                     )
-                    ActionRailButton(
-                        icon = Icons.Rounded.Verified,
-                        label = "Verify",
-                        containerColor = KeptColors.WarmGold,
-                        iconTint = KeptColors.WarmGoldInk,
-                        onClick = { onOpenSources(true) },
-                    )
-                    ActionRailButton(
+                    ModernRailAction(
                         icon = Icons.Outlined.Share,
                         label = "Share",
                         onClick = onShare,
                     )
-                    ActionRailButton(
+                    ModernRailAction(
                         icon = Icons.Outlined.Shuffle,
                         label = "Shuffle",
                         onClick = onShuffle,
@@ -464,58 +437,38 @@ fun PromiseReelSlide(
 }
 
 @Composable
-private fun MetaChip(text: String, highlighted: Boolean) {
-    Box(
-        modifier = Modifier
-            .clip(RoundedCornerShape(6.dp))
-            .background(if (highlighted) Color(0x28F6F3EC) else Color(0xAD0F1114))
-            .border(1.dp, KeptColors.BorderSubtle, RoundedCornerShape(6.dp))
-            .padding(horizontal = 8.dp, vertical = 4.dp),
-    ) {
-        Text(
-            text = text,
-            fontFamily = FontFamily.Monospace,
-            fontSize = 10.sp,
-            fontWeight = if (highlighted) FontWeight.Bold else FontWeight.Medium,
-            letterSpacing = 0.6.sp,
-            color = if (highlighted) KeptColors.InkPrimary else KeptColors.InkSecondary,
-        )
-    }
-}
-
-@Composable
-private fun ActionRailButton(
+private fun ModernRailAction(
     icon: ImageVector,
     label: String,
-    containerColor: Color = Color(0xB0111316),
-    iconTint: Color = KeptColors.InkPrimary,
+    bg: Color = Color(0x8A12141A),
+    tint: Color = KeptColors.InkPrimary,
     enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp),
         modifier = Modifier.clickable(enabled = enabled, onClick = onClick),
     ) {
-        Box(
-            modifier = Modifier
-                .size(44.dp)
-                .clip(CircleShape)
-                .background(containerColor)
-                .border(1.dp, KeptColors.BorderSubtle, CircleShape),
-            contentAlignment = Alignment.Center,
+        Surface(
+            modifier = Modifier.size(46.dp),
+            shape = CircleShape,
+            color = bg,
+            border = BorderStroke(1.dp, KeptColors.Hairline),
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = label,
-                tint = iconTint,
-                modifier = Modifier.size(22.dp),
-            )
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = label,
+                    tint = tint,
+                    modifier = Modifier.size(21.dp),
+                )
+            }
         }
         Text(
             text = label,
-            fontFamily = FontFamily.Monospace,
             fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
             color = KeptColors.InkSecondary,
         )
     }
