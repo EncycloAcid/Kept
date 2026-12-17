@@ -1,6 +1,8 @@
 package com.kept.civic.data
 
 import com.kept.civic.model.ActorRoleType
+import com.kept.civic.model.CommunityInvestigation
+import com.kept.civic.model.InvestigationType
 import com.kept.civic.model.StoryActor
 import com.kept.civic.model.StoryEvent
 import com.kept.civic.model.StoryRecord
@@ -557,8 +559,11 @@ object SeedStoryCatalog {
             title = "Multi-Year Fare-Free Bus Reimbursement Fund",
             subtitle = "ARPA & City Operating Budget · FY22–FY26",
             summary = "Dedicated municipal and federal recovery funds covering MBTA fare reimbursements and corridor evaluation.",
+            proposedUsd = 14_000_000L,
             allocatedUsd = 16_000_000L,
             spentUsd = 14_200_000L,
+            progressPercent = 100,
+            recipients = "MBTA Transit Operations, Boston Transportation Dept. Evaluators",
             sourceUrl = "https://www.boston.gov/departments/transportation/fare-free-bus-program",
             sourceTitle = "City of Boston — Program Budget & Spending",
             sourceDomain = "boston.gov",
@@ -583,8 +588,11 @@ object SeedStoryCatalog {
             title = "2018 & 2022 Affordable Housing General Obligation Bonds",
             subtitle = "Voter-Approved Municipal Bonds",
             summary = "Capital bond pool funding land acquisition, nonprofit housing development, and low-income home repair.",
+            proposedUsd = 550_000_000L,
             allocatedUsd = 600_000_000L,
             spentUsd = 390_000_000L,
+            progressPercent = 65,
+            recipients = "Austin Housing Finance Corp., Nonprofit Community Land Trusts, Local Homebuilders",
             sourceUrl = "https://www.austintexas.gov/department/austin-strategic-housing-blueprint",
             sourceTitle = "Austin Housing Dept. — Bond Expenditure Tracker",
             sourceDomain = "austintexas.gov",
@@ -609,14 +617,17 @@ object SeedStoryCatalog {
             title = "Bipartisan Infrastructure Law Lead Service Line Replacement Fund",
             subtitle = "Federal DWSRF Grants · FY22–FY26",
             summary = "Dedicated $15B federal appropriation distributed to state drinking water revolving funds for municipal pipe removal.",
+            proposedUsd = 45_000_000_000L,
             allocatedUsd = 15_000_000_000L,
             spentUsd = 6_400_000_000L,
+            progressPercent = 43,
+            recipients = "State Drinking Water Revolving Funds, Municipal Water Utilities, Civil Utility Contractors",
             sourceUrl = "https://www.epa.gov/ground-water-and-drinking-water/lead-and-copper-rule-improvements",
             sourceTitle = "U.S. EPA — State Revolving Fund Allocations",
             sourceDomain = "epa.gov",
         ),
 
-        // Paris Seine: Money + Statement
+        // Paris Seine: Money
         record(
             id = "seed-rec-par-fund",
             promiseId = "seed-paris-seine-swimming",
@@ -624,8 +635,11 @@ object SeedStoryCatalog {
             title = "Greater Paris Seine Clean-Up & Stormwater Basin Program",
             subtitle = "City of Paris, State & Regional Capital Fund",
             summary = "Funded the Austerlitz retention reservoir, sewer separation, and riverfront bathing site construction.",
+            proposedUsd = 1_400_000_000L,
             allocatedUsd = 1_500_000_000L,
             spentUsd = 1_450_000_000L,
+            progressPercent = 97,
+            recipients = "SIAAP Sanitation Authority, Paris Public Works, Civil Stormwater Contractors",
             sourceUrl = "https://www.paris.fr/en/pages/swimming-in-the-seine-is-open-to-the-public-31628",
             sourceTitle = "Paris.fr — Seine Investment Breakdown",
             sourceDomain = "paris.fr",
@@ -655,7 +669,7 @@ object SeedStoryCatalog {
             sourceDomain = "congestionreliefzone.mta.info",
         ),
 
-        // California Insulin: Funding + Law
+        // California Insulin: Funding
         record(
             id = "seed-rec-ca-fund",
             promiseId = "seed-ca-insulin-cap",
@@ -663,8 +677,11 @@ object SeedStoryCatalog {
             title = "CalRx Biosimilar Insulin Manufacturing Appropriation",
             subtitle = "California State Budget Allocation",
             summary = "State funding supporting biosimilar insulin development, FDA regulatory filing, and California manufacturing capacity.",
+            proposedUsd = 100_000_000L,
             allocatedUsd = 100_000_000L,
             spentUsd = 52_000_000L,
+            progressPercent = 52,
+            recipients = "Civica Rx, California Department of Health Care Access & Information",
             sourceUrl = "https://calrx.ca.gov/insulin/",
             sourceTitle = "CalRx — Program Budget & Contract Details",
             sourceDomain = "calrx.ca.gov",
@@ -681,6 +698,73 @@ object SeedStoryCatalog {
             sourceUrl = "https://www.seattle.gov/transportation/projects-and-programs/safety-first/vision-zero",
             sourceTitle = "SDOT — Vision Zero Policy Review",
             sourceDomain = "seattle.gov",
+        ),
+    )
+
+    val investigations: List<CommunityInvestigation> = listOf(
+        CommunityInvestigation(
+            id = "seed-inv-bos-1",
+            promiseId = "seed-boston-fare-free-bus",
+            ownerId = "system_seed",
+            authorName = "Kept Civic Desk",
+            contributionType = InvestigationType.SOURCE_DOCUMENT,
+            title = "Boston Transportation Department 2-Year Ridership Evaluation",
+            body = "Official evaluation confirmed faster boarding dwell times and strong ridership retention on Routes 23, 28, and 29.",
+            relatedPromiseId = "",
+            sourceUrl = "https://www.boston.gov/departments/transportation/fare-free-bus-program",
+            sourceTitle = "BTD — Fare-Free Bus Program Evaluation",
+            sourceDomain = "boston.gov",
+            revisionCount = 2,
+            revisionNotes = listOf(
+                "Rev 1 (Feb 2026): Uploaded initial program evaluation summary.",
+                "Rev 2 (Mar 2026): Added confirmed FY2026 reimbursement expenditure figures.",
+            ),
+            isPublic = true,
+            createdAt = "2026-02-20T12:00:00.000Z",
+            updatedAt = "2026-03-02T18:20:00.000Z",
+            isSeedFallback = true,
+        ),
+        CommunityInvestigation(
+            id = "seed-inv-epa-1",
+            promiseId = "seed-us-lead-pipes",
+            ownerId = "system_seed",
+            authorName = "Kept Civic Desk",
+            contributionType = InvestigationType.MISSING_EVIDENCE,
+            title = "Missing state-by-state private-side pipe replacement counts",
+            body = "While EPA tracks federal DWSRF grants awarded to states, many municipal utilities still list service line materials as 'unknown'. Community contributors can link local city inventories.",
+            relatedPromiseId = "",
+            sourceUrl = "https://www.epa.gov/ground-water-and-drinking-water/lead-and-copper-rule-improvements",
+            sourceTitle = "U.S. EPA — Service Line Inventory Requirements",
+            sourceDomain = "epa.gov",
+            revisionCount = 1,
+            revisionNotes = listOf(
+                "Rev 1 (May 2026): Flagged missing municipal inventory completion records.",
+            ),
+            isPublic = true,
+            createdAt = "2026-05-01T14:40:00.000Z",
+            updatedAt = "2026-05-01T14:40:00.000Z",
+            isSeedFallback = true,
+        ),
+        CommunityInvestigation(
+            id = "seed-inv-atx-1",
+            promiseId = "seed-austin-affordable-homes",
+            ownerId = "system_seed",
+            authorName = "Kept Civic Desk",
+            contributionType = InvestigationType.CORRECTION,
+            title = "Clarify 2018 ($250M) + 2022 ($350M) combined bond authorization",
+            body = "Austin's $600M capital pool combines two separate voter-approved affordable housing bonds passed in 2018 and 2022, rather than a single appropriation.",
+            relatedPromiseId = "",
+            sourceUrl = "https://www.austintexas.gov/department/austin-strategic-housing-blueprint",
+            sourceTitle = "City of Austin — Housing Bond Scorecard",
+            sourceDomain = "austintexas.gov",
+            revisionCount = 1,
+            revisionNotes = listOf(
+                "Rev 1 (Apr 2026): Documented combined 2018 and 2022 bond breakdown.",
+            ),
+            isPublic = true,
+            createdAt = "2026-04-12T10:00:00.000Z",
+            updatedAt = "2026-04-12T10:00:00.000Z",
+            isSeedFallback = true,
         ),
     )
 
@@ -744,8 +828,11 @@ object SeedStoryCatalog {
         title: String,
         subtitle: String,
         summary: String,
+        proposedUsd: Long = 0L,
         allocatedUsd: Long = 0L,
         spentUsd: Long = 0L,
+        progressPercent: Int = 0,
+        recipients: String = "",
         sourceUrl: String,
         sourceTitle: String,
         sourceDomain: String,
@@ -758,8 +845,11 @@ object SeedStoryCatalog {
         title = title,
         subtitle = subtitle,
         summary = summary,
+        proposedUsd = proposedUsd,
         allocatedUsd = allocatedUsd,
         spentUsd = spentUsd,
+        progressPercent = progressPercent,
+        recipients = recipients,
         sourceUrl = sourceUrl,
         sourceTitle = sourceTitle,
         sourceDomain = sourceDomain,

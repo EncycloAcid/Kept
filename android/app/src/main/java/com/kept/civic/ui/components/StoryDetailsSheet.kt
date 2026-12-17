@@ -80,6 +80,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kept.civic.model.ActorRoleType
 import com.kept.civic.model.CivicPromise
+import com.kept.civic.model.CommunityInvestigation
+import com.kept.civic.model.InvestigationType
 import com.kept.civic.model.PromiseStatus
 import com.kept.civic.model.RelatedStoryLink
 import com.kept.civic.model.SourceVerification
@@ -101,7 +103,8 @@ import kotlinx.coroutines.launch
 private enum class StoryTab(val label: String) {
     OVERVIEW("People & Map"),
     TIMELINE("Timeline & Clips"),
-    LAWS_MONEY("Laws & Money"),
+    FOLLOW_MONEY("Follow the Money"),
+    INVESTIGATE("Investigate"),
     EVIDENCE("Evidence"),
 }
 
@@ -113,8 +116,10 @@ fun StoryDetailsSheet(
     actors: List<StoryActor>,
     events: List<StoryEvent>,
     records: List<StoryRecord>,
+    investigations: List<CommunityInvestigation>,
     verifications: List<SourceVerification>,
     relatedStories: List<RelatedStoryLink>,
+    allPromises: List<CivicPromise>,
     initialShowVerifyForm: Boolean,
     currentUserId: String?,
     onDismiss: () -> Unit,
@@ -149,16 +154,38 @@ fun StoryDetailsSheet(
         title: String,
         subtitle: String,
         summary: String,
+        proposedUsd: Long,
         allocatedUsd: Long,
         spentUsd: Long,
+        progressPercent: Int,
+        recipients: String,
         sourceUrl: String,
         sourceTitle: String,
         sourceDomain: String,
+    ) -> Boolean,
+    onAddInvestigation: suspend (
+        contributionType: InvestigationType,
+        title: String,
+        body: String,
+        relatedPromiseId: String,
+        sourceUrl: String,
+        sourceTitle: String,
+        sourceDomain: String,
+    ) -> Boolean,
+    onReviseInvestigation: suspend (
+        existing: CommunityInvestigation,
+        title: String,
+        body: String,
+        sourceUrl: String,
+        sourceTitle: String,
+        sourceDomain: String,
+        changeNote: String,
     ) -> Boolean,
     onDeleteVerification: (String) -> Unit,
     onDeleteActor: (String) -> Unit,
     onDeleteEvent: (String) -> Unit,
     onDeleteRecord: (String) -> Unit,
+    onDeleteInvestigation: (String) -> Unit,
 ) {
     val context = LocalContext.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -328,7 +355,7 @@ fun StoryDetailsSheet(
                             color = KeptColors.InkPrimary,
                         )
                         Text(
-                            text = "${actors.size} involved  ·  ${events.size} events  ·  ${lawsAndPolicies.size} laws  ·  ${fundingRecords.size} budgets  ·  Target ${promise.targetDate}",
+                            text = "${actors.size} involved  ·  ${events.size} events  ·  ${fundingRecords.size} budgets  ·  ${investigations.size} investigations  ·  Target ${promise.targetDate}",
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Medium,
                             color = KeptColors.InkMuted,
@@ -620,8 +647,10 @@ fun StoryDetailsSheet(
                         allowedTypes = listOf(StoryRecordType.VIDEO, StoryRecordType.STATEMENT),
                         initialType = defaultRecordType,
                         isSignedIn = currentUserId != null,
-                        onSubmit = { type, title, sub, summary, alloc, spent, url, srcTitle, domain ->
-                            val ok = onAddRecord(type, title, sub, summary, alloc, spent, url, srcTitle, domain)
+                        onSubmit = { type, title, sub, summary, proposed, alloc, spent, progressPct, recipients, url, srcTitle, domain ->
+                            val ok = onAddRecord(
+                                type, title, sub, summary, proposed, alloc, spent, progressPct, recipients, url, srcTitle, domain,
+                            )
                             if (ok) showRecordForm = false
                             ok
                         },
@@ -718,28 +747,28 @@ fun StoryDetailsSheet(
             }
 
             // =====================================================================
-            // TAB 3: LAWS, POLICIES & MONEY ALLOCATED / SPENT
+            // TAB 3: FOLLOW THE MONEY & CONNECTED LAWS / POLICIES
             // =====================================================================
-            if (activeTab == StoryTab.LAWS_MONEY) {
-                // Money Allocated & Spent
+            if (activeTab == StoryTab.FOLLOW_MONEY) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Column {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Money allocated & spent",
+                            text = "Follow the money",
                             fontSize = 16.sp,
                             fontWeight = FontWeight.Bold,
                             color = KeptColors.InkPrimary,
                         )
                         Text(
-                            text = "Budgets, bonds, and grant disbursements",
+                            text = "Proposed budget, approved funding, actual spending, recipients & progress",
                             fontSize = 12.sp,
                             color = KeptColors.InkMuted,
                         )
                     }
+                    Spacer(modifier = Modifier.width(8.dp))
                     SmallActionPill(
                         label = if (showRecordForm && defaultRecordType == StoryRecordType.FUNDING) "Close" else "Add",
                         isClose = showRecordForm && defaultRecordType == StoryRecordType.FUNDING,
@@ -755,8 +784,10 @@ fun StoryDetailsSheet(
                         allowedTypes = listOf(StoryRecordType.FUNDING),
                         initialType = StoryRecordType.FUNDING,
                         isSignedIn = currentUserId != null,
-                        onSubmit = { type, title, sub, summary, alloc, spent, url, srcTitle, domain ->
-                            val ok = onAddRecord(type, title, sub, summary, alloc, spent, url, srcTitle, domain)
+                        onSubmit = { type, title, sub, summary, proposed, alloc, spent, progressPct, recipients, url, srcTitle, domain ->
+                            val ok = onAddRecord(
+                                type, title, sub, summary, proposed, alloc, spent, progressPct, recipients, url, srcTitle, domain,
+                            )
                             if (ok) showRecordForm = false
                             ok
                         },
@@ -765,7 +796,7 @@ fun StoryDetailsSheet(
 
                 if (fundingRecords.isEmpty()) {
                     Text(
-                        text = "No funding allocations logged yet—add a budget or grant source to track spending.",
+                        text = "No public spending records logged yet—add a budget, bond, or contract document to track public money.",
                         fontSize = 12.sp,
                         color = KeptColors.InkMuted,
                     )
@@ -781,6 +812,7 @@ fun StoryDetailsSheet(
                                     )
                                 }
                             },
+                            onOpenRecipientProfile = onOpenActorProfile,
                             onDelete = { onDeleteRecord(rec.id) },
                         )
                     }
@@ -822,8 +854,10 @@ fun StoryDetailsSheet(
                         allowedTypes = listOf(StoryRecordType.LAW_POLICY),
                         initialType = StoryRecordType.LAW_POLICY,
                         isSignedIn = currentUserId != null,
-                        onSubmit = { type, title, sub, summary, alloc, spent, url, srcTitle, domain ->
-                            val ok = onAddRecord(type, title, sub, summary, alloc, spent, url, srcTitle, domain)
+                        onSubmit = { type, title, sub, summary, proposed, alloc, spent, progressPct, recipients, url, srcTitle, domain ->
+                            val ok = onAddRecord(
+                                type, title, sub, summary, proposed, alloc, spent, progressPct, recipients, url, srcTitle, domain,
+                            )
                             if (ok) showRecordForm = false
                             ok
                         },
@@ -855,7 +889,23 @@ fun StoryDetailsSheet(
             }
 
             // =====================================================================
-            // TAB 4: EVIDENCE OF PROGRESS OR COMPLETION
+            // TAB 4: COMMUNITY INVESTIGATIONS
+            // =====================================================================
+            if (activeTab == StoryTab.INVESTIGATE) {
+                CommunityInvestigationsSection(
+                    currentPromiseId = promise.id,
+                    investigations = investigations,
+                    allPromises = allPromises,
+                    currentUserId = currentUserId,
+                    onOpenRelatedStory = onOpenRelatedStory,
+                    onAddInvestigation = onAddInvestigation,
+                    onReviseInvestigation = onReviseInvestigation,
+                    onDeleteInvestigation = onDeleteInvestigation,
+                )
+            }
+
+            // =====================================================================
+            // TAB 5: EVIDENCE OF PROGRESS OR COMPLETION
             // =====================================================================
             if (activeTab == StoryTab.EVIDENCE) {
                 Text(
@@ -973,30 +1023,33 @@ private fun SmallActionPill(label: String, isClose: Boolean, onClick: () -> Unit
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun FundingRecordCard(
     record: StoryRecord,
     canDelete: Boolean,
     onOpen: () -> Unit,
+    onOpenRecipientProfile: (String) -> Unit,
     onDelete: () -> Unit,
 ) {
-    val progress = if (record.allocatedUsd > 0L) {
-        (record.spentUsd.toFloat() / record.allocatedUsd.toFloat()).coerceIn(0f, 1f)
-    } else {
-        0f
+    val maxAmount = maxOf(record.proposedUsd, record.allocatedUsd, record.spentUsd, 1L).toFloat()
+    val hasMoneyFigures = record.proposedUsd > 0L || record.allocatedUsd > 0L || record.spentUsd > 0L
+    val recipientList = remember(record.recipients) {
+        record.recipients
+            .split(",")
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
     }
 
     Surface(
         shape = RoundedCornerShape(16.dp),
         color = KeptColors.SurfaceElevated,
         border = BorderStroke(1.dp, KeptColors.Hairline),
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onOpen),
+        modifier = Modifier.fillMaxWidth(),
     ) {
         Column(
             modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(9.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1006,6 +1059,7 @@ private fun FundingRecordCard(
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    modifier = Modifier.weight(1f),
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.Payments,
@@ -1018,61 +1072,95 @@ private fun FundingRecordCard(
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = Color(0xFF38BDF8),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (canDelete) {
-                        Icon(
-                            imageVector = Icons.Outlined.DeleteOutline,
-                            contentDescription = "Delete funding record",
-                            tint = KeptColors.InkMuted,
-                            modifier = Modifier
-                                .size(17.dp)
-                                .clickable(onClick = onDelete),
-                        )
-                    }
+                if (canDelete) {
                     Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
-                        contentDescription = "Open budget source",
-                        tint = KeptColors.Accent,
-                        modifier = Modifier.size(15.dp),
+                        imageVector = Icons.Outlined.DeleteOutline,
+                        contentDescription = "Delete funding record",
+                        tint = KeptColors.InkMuted,
+                        modifier = Modifier
+                            .size(17.dp)
+                            .clickable(onClick = onDelete),
                     )
                 }
             }
 
             Text(
                 text = record.title,
-                fontSize = 14.sp,
+                fontSize = 15.sp,
                 fontWeight = FontWeight.Bold,
                 color = KeptColors.InkPrimary,
             )
 
-            if (record.allocatedUsd > 0L) {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            // 3-Stage Public Spending Visualization: Proposed -> Approved -> Actual Expenditure
+            if (hasMoneyFigures) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = KeptColors.Canvas,
+                    border = BorderStroke(1.dp, KeptColors.Hairline),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(9.dp),
+                    ) {
+                        if (record.proposedUsd > 0L) {
+                            BudgetComparisonBar(
+                                label = "Original proposed budget",
+                                amountText = formatCompactUsd(record.proposedUsd),
+                                ratio = (record.proposedUsd / maxAmount).coerceIn(0f, 1f),
+                                barColor = Color(0xFF94A3B8),
+                            )
+                        }
+                        if (record.allocatedUsd > 0L) {
+                            BudgetComparisonBar(
+                                label = "Approved funding",
+                                amountText = formatCompactUsd(record.allocatedUsd),
+                                ratio = (record.allocatedUsd / maxAmount).coerceIn(0f, 1f),
+                                barColor = Color(0xFF38BDF8),
+                            )
+                        }
+                        BudgetComparisonBar(
+                            label = "Actual reported expenditure",
+                            amountText = formatCompactUsd(record.spentUsd),
+                            ratio = (record.spentUsd / maxAmount).coerceIn(0f, 1f),
+                            barColor = KeptColors.Accent,
+                        )
+                    }
+                }
+            }
+
+            // Project Progress Indicator
+            if (record.progressPercent > 0 || hasMoneyFigures) {
+                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = "Spent ${formatCompactUsd(record.spentUsd)}",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = KeptColors.Accent,
+                            text = "Project progress",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = KeptColors.InkSecondary,
                         )
                         Text(
-                            text = "Allocated ${formatCompactUsd(record.allocatedUsd)}",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = KeptColors.InkSecondary,
+                            text = "${record.progressPercent}% complete",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (record.progressPercent >= 100) KeptColors.Accent else Color(0xFFFBBF24),
                         )
                     }
                     LinearProgressIndicator(
-                        progress = { progress },
+                        progress = { (record.progressPercent / 100f).coerceIn(0f, 1f) },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(7.dp)
+                            .height(6.dp)
                             .clip(RoundedCornerShape(999.dp)),
-                        color = KeptColors.Accent,
+                        color = if (record.progressPercent >= 100) KeptColors.Accent else Color(0xFFFBBF24),
                         trackColor = KeptColors.Canvas,
                     )
                 }
@@ -1085,14 +1173,114 @@ private fun FundingRecordCard(
                 color = KeptColors.InkSecondary,
             )
 
+            // Contractors & Recipients Chips
+            if (recipientList.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "Contractors & recipients",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = KeptColors.InkMuted,
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        recipientList.forEach { recipient ->
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = KeptColors.Canvas,
+                                border = BorderStroke(1.dp, KeptColors.Hairline),
+                                modifier = Modifier.clickable { onOpenRecipientProfile(recipient) },
+                            ) {
+                                Text(
+                                    text = recipient,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = KeptColors.InkPrimary,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Government Document Source Card
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = KeptColors.Canvas,
+                border = BorderStroke(1.dp, KeptColors.Hairline),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onOpen),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Government document · ${record.sourceDomain}",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = KeptColors.Accent,
+                        )
+                        Text(
+                            text = record.sourceTitle,
+                            fontSize = 12.sp,
+                            color = KeptColors.InkPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                        contentDescription = "Open government document",
+                        tint = KeptColors.Accent,
+                        modifier = Modifier.size(14.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BudgetComparisonBar(
+    label: String,
+    amountText: String,
+    ratio: Float,
+    barColor: Color,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Text(
-                text = "Source · ${record.sourceDomain} · ${record.sourceTitle}",
+                text = label,
                 fontSize = 11.sp,
-                color = KeptColors.InkMuted,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                color = KeptColors.InkSecondary,
+            )
+            Text(
+                text = amountText,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                color = barColor,
             )
         }
+        LinearProgressIndicator(
+            progress = { ratio.coerceIn(0f, 1f) },
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(6.dp)
+                .clip(RoundedCornerShape(999.dp)),
+            color = barColor,
+            trackColor = KeptColors.SurfaceElevated,
+        )
     }
 }
 
@@ -1205,8 +1393,11 @@ private fun AddStoryRecordForm(
         title: String,
         subtitle: String,
         summary: String,
+        proposedUsd: Long,
         allocatedUsd: Long,
         spentUsd: Long,
+        progressPercent: Int,
+        recipients: String,
         sourceUrl: String,
         sourceTitle: String,
         sourceDomain: String,
@@ -1217,8 +1408,11 @@ private fun AddStoryRecordForm(
     var title by remember { mutableStateOf("") }
     var subtitle by remember { mutableStateOf("") }
     var summary by remember { mutableStateOf("") }
+    var proposedInput by remember { mutableStateOf("") }
     var allocatedInput by remember { mutableStateOf("") }
     var spentInput by remember { mutableStateOf("") }
+    var progressInput by remember { mutableStateOf("") }
+    var recipientsInput by remember { mutableStateOf("") }
     var sourceUrl by remember { mutableStateOf("") }
     var sourceTitle by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
@@ -1313,26 +1507,63 @@ private fun AddStoryRecordForm(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     OutlinedTextField(
-                        value = allocatedInput,
-                        onValueChange = { allocatedInput = it.filter { ch -> ch.isDigit() }.take(13) },
-                        label = { Text("Allocated (USD)") },
-                        placeholder = { Text("15000000") },
+                        value = proposedInput,
+                        onValueChange = { proposedInput = it.filter { ch -> ch.isDigit() }.take(13) },
+                        label = { Text("Proposed (USD)") },
+                        placeholder = { Text("18000000") },
                         singleLine = true,
                         shape = RoundedCornerShape(12.dp),
                         colors = keptFieldColors(),
                         modifier = Modifier.weight(1f),
                     )
                     OutlinedTextField(
-                        value = spentInput,
-                        onValueChange = { spentInput = it.filter { ch -> ch.isDigit() }.take(13) },
-                        label = { Text("Spent (USD)") },
-                        placeholder = { Text("8200000") },
+                        value = allocatedInput,
+                        onValueChange = { allocatedInput = it.filter { ch -> ch.isDigit() }.take(13) },
+                        label = { Text("Approved (USD)") },
+                        placeholder = { Text("15000000") },
                         singleLine = true,
                         shape = RoundedCornerShape(12.dp),
                         colors = keptFieldColors(),
                         modifier = Modifier.weight(1f),
                     )
                 }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    OutlinedTextField(
+                        value = spentInput,
+                        onValueChange = { spentInput = it.filter { ch -> ch.isDigit() }.take(13) },
+                        label = { Text("Actual spent (USD)") },
+                        placeholder = { Text("8200000") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = keptFieldColors(),
+                        modifier = Modifier.weight(1f),
+                    )
+                    OutlinedTextField(
+                        value = progressInput,
+                        onValueChange = { progressInput = it.filter { ch -> ch.isDigit() }.take(3) },
+                        label = { Text("Progress (0–100%)") },
+                        placeholder = { Text("55") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = keptFieldColors(),
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+
+                OutlinedTextField(
+                    value = recipientsInput,
+                    onValueChange = { if (it.length <= 240) recipientsInput = it },
+                    label = { Text("Contractors & recipients") },
+                    placeholder = { Text("e.g., Public Works Dept., Metro Paving LLC (comma-separated)") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    colors = keptFieldColors(),
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
 
             OutlinedTextField(
@@ -1364,7 +1595,7 @@ private fun AddStoryRecordForm(
             OutlinedTextField(
                 value = sourceTitle,
                 onValueChange = { if (it.length <= 140) sourceTitle = it },
-                label = { Text("Source title *") },
+                label = { Text("Government document / source title *") },
                 placeholder = { Text("e.g., Official City Budget PDF") },
                 singleLine = true,
                 shape = RoundedCornerShape(12.dp),
@@ -1382,8 +1613,11 @@ private fun AddStoryRecordForm(
                     val cleanSum = summary.trim()
                     val cleanSrcTitle = sourceTitle.trim()
                     val validated = validateSourceUrl(sourceUrl)
+                    val proposed = proposedInput.toLongOrNull() ?: 0L
                     val alloc = allocatedInput.toLongOrNull() ?: 0L
                     val spent = spentInput.toLongOrNull() ?: 0L
+                    val progressPct = (progressInput.toIntOrNull() ?: 0).coerceIn(0, 100)
+                    val cleanRecipients = recipientsInput.trim().take(240)
                     when {
                         cleanTitle.length < 5 -> error = "Enter a title (5–140 chars)."
                         cleanSub.length < 2 -> error = "Enter a brief tag or status (2–120 chars)."
@@ -1399,8 +1633,11 @@ private fun AddStoryRecordForm(
                                     cleanTitle,
                                     cleanSub,
                                     cleanSum,
+                                    proposed,
                                     alloc,
                                     spent,
+                                    progressPct,
+                                    cleanRecipients,
                                     validated.url,
                                     cleanSrcTitle,
                                     validated.domain,
@@ -1410,8 +1647,11 @@ private fun AddStoryRecordForm(
                                     title = ""
                                     subtitle = ""
                                     summary = ""
+                                    proposedInput = ""
                                     allocatedInput = ""
                                     spentInput = ""
+                                    progressInput = ""
+                                    recipientsInput = ""
                                     sourceUrl = ""
                                     sourceTitle = ""
                                 }

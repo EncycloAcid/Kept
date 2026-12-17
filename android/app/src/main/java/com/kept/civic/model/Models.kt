@@ -208,13 +208,49 @@ data class StoryRecord(
     val title: String,
     val subtitle: String,
     val summary: String,
-    val allocatedUsd: Long,
-    val spentUsd: Long,
+    val proposedUsd: Long = 0L,
+    val allocatedUsd: Long = 0L,
+    val spentUsd: Long = 0L,
+    val progressPercent: Int = 0,
+    val recipients: String = "",
     val sourceUrl: String,
     val sourceTitle: String,
     val sourceDomain: String,
     val isPublic: Boolean,
     val createdAt: String,
+    val isSeedFallback: Boolean = false,
+)
+
+enum class InvestigationType(val value: String, val label: String, val promptHint: String) {
+    SOURCE_DOCUMENT("source_document", "Source document", "Link an official report, audit, or budget PDF"),
+    MISSING_EVIDENCE("missing_evidence", "Missing evidence", "Identify a specific record or data gap needed"),
+    CORRECTION("correction", "Correction", "Propose a factual correction with a source"),
+    STORY_CONNECTION("story_connection", "Connect story", "Explain how this connects to another Kept story"),
+    CLAIM_CHALLENGE("claim_challenge", "Challenge claim", "Dispute an unsupported claim with evidence");
+
+    companion object {
+        fun fromValue(v: String?): InvestigationType =
+            entries.firstOrNull { it.value == v } ?: SOURCE_DOCUMENT
+    }
+}
+
+data class CommunityInvestigation(
+    val id: String,
+    val promiseId: String,
+    val ownerId: String,
+    val authorName: String,
+    val contributionType: InvestigationType,
+    val title: String,
+    val body: String,
+    val relatedPromiseId: String,
+    val sourceUrl: String,
+    val sourceTitle: String,
+    val sourceDomain: String,
+    val revisionCount: Int,
+    val revisionNotes: List<String>,
+    val isPublic: Boolean,
+    val createdAt: String,
+    val updatedAt: String,
     val isSeedFallback: Boolean = false,
 )
 

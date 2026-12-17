@@ -15,8 +15,10 @@ import com.kept.civic.model.ActorInvolvement
 import com.kept.civic.model.ActorRoleType
 import com.kept.civic.model.BackdropKey
 import com.kept.civic.model.CivicPromise
+import com.kept.civic.model.CommunityInvestigation
 import com.kept.civic.model.DiscoveryHighlight
 import com.kept.civic.model.GraphNodeKind
+import com.kept.civic.model.InvestigationType
 import com.kept.civic.model.OfficialRole
 import com.kept.civic.model.PolicyCategory
 import com.kept.civic.model.PoliticianBio
@@ -53,6 +55,7 @@ data class KeptUiState(
     val firestoreEvents: List<StoryEvent> = emptyList(),
     val firestoreRecords: List<StoryRecord> = emptyList(),
     val firestorePoliticianRecords: List<PoliticianRecord> = emptyList(),
+    val firestoreInvestigations: List<CommunityInvestigation> = emptyList(),
     val roleFilter: RoleFilter = RoleFilter.ALL,
     val statusFilter: StatusFilter = StatusFilter.ALL,
     val endorsingPromiseId: String? = null,
@@ -117,6 +120,12 @@ data class KeptUiState(
         val seeded = SeedStoryCatalog.records.filter { it.promiseId == promiseId }
         val live = firestoreRecords.filter { it.promiseId == promiseId }
         return (seeded + live).sortedByDescending { it.createdAt }
+    }
+
+    fun investigationsForPromise(promiseId: String): List<CommunityInvestigation> {
+        val seeded = SeedStoryCatalog.investigations.filter { it.promiseId == promiseId }
+        val live = firestoreInvestigations.filter { it.promiseId == promiseId }
+        return (live + seeded).sortedByDescending { it.updatedAt }
     }
 
     fun effectiveStatusFor(promise: CivicPromise): PromiseStatus {
@@ -218,15 +227,25 @@ data class KeptUiState(
         val currentActorNames = actorsForPromise(promise.id)
             .map { it.name.trim().lowercase(Locale.US) }
             .toSet()
+        val allInvestigations = firestoreInvestigations + SeedStoryCatalog.investigations
+        val communityLinked = allInvestigations.filter {
+            it.contributionType == InvestigationType.STORY_CONNECTION &&
+                it.relatedPromiseId.isNotEmpty()
+        }
 
         return allPromises
             .filter { it.id != promise.id }
             .mapNotNull { candidate ->
+                val directLink = communityLinked.firstOrNull { inv ->
+                    (inv.promiseId == promise.id && inv.relatedPromiseId == candidate.id) ||
+                        (inv.promiseId == candidate.id && inv.relatedPromiseId == promise.id)
+                }
                 val candidateActors = actorsForPromise(candidate.id)
                 val sharedActor = candidateActors.firstOrNull {
                     it.name.trim().lowercase(Locale.US) in currentActorNames
                 }
                 val reason = when {
+                    directLink != null -> "Community link: ${directLink.title}"
                     sharedActor != null -> "Shared stakeholder: ${sharedActor.name}"
                     candidate.location.equals(promise.location, ignoreCase = true) ->
                         "Same location: ${candidate.location}"
@@ -308,6 +327,7 @@ class KeptViewModel(
     private var eventsListener: ListenerRegistration? = null
     private var recordsListener: ListenerRegistration? = null
     private var politicianRecordsListener: ListenerRegistration? = null
+    private var investigationsListener: ListenerRegistration? = null
 
     private val authListener = FirebaseAuth.AuthStateListener { firebaseAuth ->
         val nextUser = firebaseAuth.currentUser
@@ -377,6 +397,10 @@ class KeptViewModel(
         politicianRecordsListener = repo.observePublicPoliticianRecords { list ->
             _uiState.update { it.copy(firestorePoliticianRecords = list) }
         }
+
+        investigationsListener = repo.observePublicInvestigations { list ->
+            _uiState.update { it.copy(firestoreInvestigations = list) }
+        }
     }
 
     override fun onCleared() {
@@ -388,6 +412,7 @@ class KeptViewModel(
         eventsListener?.remove()
         recordsListener?.remove()
         politicianRecordsListener?.remove()
+        investigationsListener?.remove()
         super.onCleared()
     }
 
@@ -673,8 +698,11 @@ class KeptViewModel(
         title: String,
         subtitle: String,
         summary: String,
+        proposedUsd: Long,
         allocatedUsd: Long,
         spentUsd: Long,
+        progressPercent: Int,
+        recipients: String,
         sourceUrl: String,
         sourceTitle: String,
         sourceDomain: String,
@@ -688,8 +716,11 @@ class KeptViewModel(
                 title = title,
                 subtitle = subtitle,
                 summary = summary,
+                proposedUsd = proposedUsd,
                 allocatedUsd = allocatedUsd,
                 spentUsd = spentUsd,
+                progressPercent = progressPercent,
+                recipients = recipients,
                 sourceUrl = sourceUrl,
                 sourceTitle = sourceTitle,
                 sourceDomain = sourceDomain,
@@ -698,6 +729,75 @@ class KeptViewModel(
             true
         } catch (err: Exception) {
             showMessage(err.localizedMessage ?: "Could not add story record.")
+            false
+        }
+    }
+
+    suspend fun addInvestigation(
+        activity: Activity,
+        promiseId: String,
+        contributionType: InvestigationType,
+        title: String,
+        body: String,
+        relatedPromiseId: String,
+        sourceUrl: String,
+        sourceTitle: String,
+        sourceDomain: String,
+    ): Boolean {
+        val activeUser = ensureSignedIn(activity) ?: return false
+        return try {
+            repo.createInvestigation(
+                user = activeUser,
+                promiseId = promiseId,
+                contributionType = contributionType,
+                title = title,
+                body = body,
+                relatedPromiseId = relatedPromiseId,
+                sourceUrl = sourceUrl,
+                sourceTitle = sourceTitle,
+                sourceDomain = sourceDomain,
+            )
+            showMessage("Published ${contributionType.label.lowercase()} with source")
+            true
+        } catch (err: Exception) {
+            showMessage(err.localizedMessage ?: "Could not publish contribution.")
+            false
+        }
+    }
+
+    suspend fun reviseInvestigation(
+        activity: Activity,
+        existing: CommunityInvestigation,
+        title: String,
+        body: String,
+        sourceUrl: String,
+        sourceTitle: String,
+        sourceDomain: String,
+        changeNote: String,
+    ): Boolean {
+        val activeUser = ensureSignedIn(activity) ?: return false
+        if (activeUser.uid != existing.ownerId) {
+            showMessage("Only the original contributor can revise this entry.")
+            return false
+        }
+        if (existing.revisionNotes.size >= 20 || existing.revisionCount >= 50) {
+            showMessage("Maximum revision history reached for this entry.")
+            return false
+        }
+        return try {
+            repo.reviseInvestigation(
+                existing = existing,
+                title = title,
+                body = body,
+                sourceUrl = sourceUrl,
+                sourceTitle = sourceTitle,
+                sourceDomain = sourceDomain,
+                changeNote = changeNote,
+            )
+            showMessage("Saved revision #${existing.revisionCount + 1}")
+            true
+        } catch (err: Exception) {
+            showMessage(err.localizedMessage ?: "Could not save revision.")
             false
         }
     }
@@ -785,6 +885,17 @@ class KeptViewModel(
                 showMessage("Removed record from story")
             } catch (err: Exception) {
                 showMessage(err.localizedMessage ?: "Could not remove record.")
+            }
+        }
+    }
+
+    fun deleteInvestigation(investigationId: String) {
+        viewModelScope.launch {
+            try {
+                repo.deleteInvestigation(investigationId)
+                showMessage("Removed community investigation")
+            } catch (err: Exception) {
+                showMessage(err.localizedMessage ?: "Could not remove contribution.")
             }
         }
     }

@@ -112,7 +112,7 @@
     },
     "StoryRecord": {
       "title": "Investigation Record",
-      "description": "Original statements, videos, connected laws/policies, and funding allocations/spending tied to a promise, each backed by a required source URL.",
+      "description": "Original statements, videos, connected laws/policies, and Follow the Money public spending records (proposed budget, approved funding, actual expenditure, progress, and contractors/recipients) backed by a required source URL.",
       "type": "object",
       "properties": {
         "promiseId": { "type": "string", "maxLength": 128 },
@@ -122,8 +122,11 @@
         "title": { "type": "string", "maxLength": 140 },
         "subtitle": { "type": "string", "maxLength": 120 },
         "summary": { "type": "string", "maxLength": 400 },
+        "proposedUsd": { "type": "integer" },
         "allocatedUsd": { "type": "integer" },
         "spentUsd": { "type": "integer" },
+        "progressPercent": { "type": "integer" },
+        "recipients": { "type": "string", "maxLength": 240 },
         "sourceUrl": { "type": "string", "maxLength": 500, "pattern": "^https?://[^\\s]+$" },
         "sourceTitle": { "type": "string", "maxLength": 140 },
         "sourceDomain": { "type": "string", "maxLength": 100 },
@@ -132,7 +135,35 @@
       },
       "required": [
         "promiseId", "ownerId", "authorName", "recordType", "title", "subtitle", "summary",
-        "allocatedUsd", "spentUsd", "sourceUrl", "sourceTitle", "sourceDomain", "isPublic", "createdAt"
+        "proposedUsd", "allocatedUsd", "spentUsd", "progressPercent", "recipients",
+        "sourceUrl", "sourceTitle", "sourceDomain", "isPublic", "createdAt"
+      ]
+    },
+    "CommunityInvestigation": {
+      "title": "Community Investigation Contribution",
+      "description": "User-submitted source document, missing evidence report, factual correction, related story connection, or claim challenge with a visible primary source and append-only revision history.",
+      "type": "object",
+      "properties": {
+        "promiseId": { "type": "string", "maxLength": 128 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "authorName": { "type": "string", "maxLength": 80 },
+        "contributionType": { "type": "string", "pattern": "^(source_document|missing_evidence|correction|story_connection|claim_challenge)$" },
+        "title": { "type": "string", "maxLength": 140 },
+        "body": { "type": "string", "maxLength": 500 },
+        "relatedPromiseId": { "type": "string", "maxLength": 128 },
+        "sourceUrl": { "type": "string", "maxLength": 500, "pattern": "^https?://[^\\s]+$" },
+        "sourceTitle": { "type": "string", "maxLength": 140 },
+        "sourceDomain": { "type": "string", "maxLength": 100 },
+        "revisionCount": { "type": "integer" },
+        "revisionNotes": { "type": "array", "items": { "type": "string", "maxLength": 240 } },
+        "isPublic": { "type": "boolean" },
+        "createdAt": { "type": "string", "maxLength": 35 },
+        "updatedAt": { "type": "string", "maxLength": 35 }
+      },
+      "required": [
+        "promiseId", "ownerId", "authorName", "contributionType", "title", "body",
+        "relatedPromiseId", "sourceUrl", "sourceTitle", "sourceDomain",
+        "revisionCount", "revisionNotes", "isPublic", "createdAt", "updatedAt"
       ]
     },
     "PoliticianRecord": {
@@ -167,7 +198,8 @@
     "/endorsements/{endorsementId}": { "schema": "Endorsement", "description": "Per-user bookmark/endorsement records." },
     "/story_actors/{actorId}": { "schema": "StoryActor", "description": "People and organizations involved behind each promise." },
     "/story_events/{eventId}": { "schema": "StoryEvent", "description": "Chronological timeline milestones behind each promise." },
-    "/story_records/{recordId}": { "schema": "StoryRecord", "description": "Statements, videos, connected laws/policies, and funding allocations/spending." },
+    "/story_records/{recordId}": { "schema": "StoryRecord", "description": "Statements, videos, connected laws/policies, and Follow the Money public spending records." },
+    "/investigations/{investigationId}": { "schema": "CommunityInvestigation", "description": "Community investigation contributions with visible sources and append-only revision history." },
     "/politician_records/{recordId}": { "schema": "PoliticianRecord", "description": "Factual voting/legislative records, offices held, positions, and public statements." }
   }
 }

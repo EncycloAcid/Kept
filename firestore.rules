@@ -16,13 +16,22 @@ rules_version = '2';
 // - Collection story_events/{eventId}:
 //   promiseId, ownerId, authorName, eventDate, stage (announced|funding|vote|implementation|oversight|outcome),
 //   title, description, sourceUrl, sourceTitle, sourceDomain, isPublic, createdAt
+// - Collection story_records/{recordId}:
+//   promiseId, ownerId, authorName, recordType (statement|video|law_policy|funding), title, subtitle, summary,
+//   proposedUsd, allocatedUsd, spentUsd, progressPercent, recipients, sourceUrl, sourceTitle, sourceDomain, isPublic, createdAt
+// - Collection investigations/{investigationId}:
+//   promiseId, ownerId, authorName, contributionType (source_document|missing_evidence|correction|story_connection|claim_challenge),
+//   title, body, relatedPromiseId, sourceUrl, sourceTitle, sourceDomain, revisionCount, revisionNotes, isPublic, createdAt, updatedAt
+// - Collection politician_records/{recordId}:
+//   actorName, actorKey, ownerId, authorName, entryType (vote_record|public_statement|office_history|position),
+//   title, metaLabel, summary, sourceUrl, sourceTitle, sourceDomain, isPublic, createdAt
 //
 // Access Matrix:
-// - promises, verifications, story_actors, story_events:
+// - promises, verifications, story_actors, story_events, story_records, investigations, politician_records:
 //   get, list: public when resource.data.isPublic == true (no PII; matches whereEqualTo("isPublic", true))
 //   create: authenticated user with ownerId == request.auth.uid, isPublic == true, strict schema & URL/domain checks,
 //           and parent promise must exist and be public (for child collections)
-//   update: owner only with immutable ownership/FK/timestamp fields locked
+//   update: owner only with immutable ownership/FK/timestamp fields locked (and append-only revisionNotes for investigations)
 //   delete: owner only
 // - endorsements:
 //   get, list: public when resource.data.isPublic == true (no PII)
@@ -98,6 +107,11 @@ service cloud.firestore {
     function isValidRecordType(recordType) {
       return recordType is string
         && recordType in ['statement', 'video', 'law_policy', 'funding'];
+    }
+
+    function isValidInvestigationType(contributionType) {
+      return contributionType is string
+        && contributionType in ['source_document', 'missing_evidence', 'correction', 'story_connection', 'claim_challenge'];
     }
 
     function isValidPoliticianEntryType(entryType) {
@@ -233,11 +247,13 @@ service cloud.firestore {
     function isValidStoryRecord(data) {
       return data.keys().hasAll([
           'promiseId', 'ownerId', 'authorName', 'recordType', 'title', 'subtitle', 'summary',
-          'allocatedUsd', 'spentUsd', 'sourceUrl', 'sourceTitle', 'sourceDomain', 'isPublic', 'createdAt'
+          'proposedUsd', 'allocatedUsd', 'spentUsd', 'progressPercent', 'recipients',
+          'sourceUrl', 'sourceTitle', 'sourceDomain', 'isPublic', 'createdAt'
         ])
         && data.keys().hasOnly([
           'promiseId', 'ownerId', 'authorName', 'recordType', 'title', 'subtitle', 'summary',
-          'allocatedUsd', 'spentUsd', 'sourceUrl', 'sourceTitle', 'sourceDomain', 'isPublic', 'createdAt'
+          'proposedUsd', 'allocatedUsd', 'spentUsd', 'progressPercent', 'recipients',
+          'sourceUrl', 'sourceTitle', 'sourceDomain', 'isPublic', 'createdAt'
         ])
         && data.promiseId is string && data.promiseId.size() >= 1 && data.promiseId.size() <= 128
         && data.promiseId.matches("^[a-zA-Z0-9_-]+$")
@@ -247,14 +263,58 @@ service cloud.firestore {
         && data.title is string && data.title.size() >= 5 && data.title.size() <= 140
         && data.subtitle is string && data.subtitle.size() >= 2 && data.subtitle.size() <= 120
         && data.summary is string && data.summary.size() >= 10 && data.summary.size() <= 400
+        && data.proposedUsd is int && data.proposedUsd >= 0 && data.proposedUsd <= 10000000000000
         && data.allocatedUsd is int && data.allocatedUsd >= 0 && data.allocatedUsd <= 10000000000000
         && data.spentUsd is int && data.spentUsd >= 0 && data.spentUsd <= 10000000000000
+        && data.progressPercent is int && data.progressPercent >= 0 && data.progressPercent <= 100
+        && data.recipients is string && data.recipients.size() <= 240
         && isValidUrl(data.sourceUrl)
         && data.sourceTitle is string && data.sourceTitle.size() >= 3 && data.sourceTitle.size() <= 140
         && isValidDomain(data.sourceDomain)
         && sourceMatchesDomain(data.sourceUrl, data.sourceDomain)
         && data.isPublic is bool
         && isValidIsoTimestamp(data.createdAt);
+    }
+
+    function isValidInvestigation(data) {
+      return data.keys().hasAll([
+          'promiseId', 'ownerId', 'authorName', 'contributionType', 'title', 'body',
+          'relatedPromiseId', 'sourceUrl', 'sourceTitle', 'sourceDomain',
+          'revisionCount', 'revisionNotes', 'isPublic', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'promiseId', 'ownerId', 'authorName', 'contributionType', 'title', 'body',
+          'relatedPromiseId', 'sourceUrl', 'sourceTitle', 'sourceDomain',
+          'revisionCount', 'revisionNotes', 'isPublic', 'createdAt', 'updatedAt'
+        ])
+        && data.promiseId is string && data.promiseId.size() >= 1 && data.promiseId.size() <= 128
+        && data.promiseId.matches("^[a-zA-Z0-9_-]+$")
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80
+        && isValidInvestigationType(data.contributionType)
+        && data.title is string && data.title.size() >= 5 && data.title.size() <= 140
+        && data.body is string && data.body.size() >= 10 && data.body.size() <= 500
+        && (
+          (data.contributionType == 'story_connection'
+            && data.relatedPromiseId is string
+            && data.relatedPromiseId.size() >= 1
+            && data.relatedPromiseId.size() <= 128
+            && data.relatedPromiseId.matches("^[a-zA-Z0-9_-]+$")
+            && data.relatedPromiseId != data.promiseId)
+          || (data.contributionType != 'story_connection' && data.relatedPromiseId == '')
+        )
+        && isValidUrl(data.sourceUrl)
+        && data.sourceTitle is string && data.sourceTitle.size() >= 3 && data.sourceTitle.size() <= 140
+        && isValidDomain(data.sourceDomain)
+        && sourceMatchesDomain(data.sourceUrl, data.sourceDomain)
+        && data.revisionCount is int && data.revisionCount >= 1 && data.revisionCount <= 20
+        && data.revisionNotes is list
+        && data.revisionNotes.size() >= 1
+        && data.revisionNotes.size() <= 20
+        && data.revisionNotes.size() == data.revisionCount
+        && data.isPublic is bool
+        && isValidIsoTimestamp(data.createdAt)
+        && isValidIsoTimestamp(data.updatedAt);
     }
 
     function isValidPoliticianRecord(data) {
@@ -359,6 +419,35 @@ service cloud.firestore {
       allow update: if isOwner(resource.data.ownerId)
         && isValidStoryRecord(request.resource.data)
         && areImmutableFieldsUnchanged(['promiseId', 'ownerId', 'authorName', 'isPublic', 'createdAt']);
+      allow delete: if isOwner(resource.data.ownerId);
+    }
+
+    match /investigations/{investigationId} {
+      allow get, list: if resource.data.isPublic == true;
+      allow create: if isAuthenticated()
+        && isValidInvestigation(request.resource.data)
+        && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.isPublic == true
+        && request.resource.data.revisionCount == 1
+        && request.resource.data.revisionNotes.size() == 1
+        && request.resource.data.revisionNotes[0] is string
+        && request.resource.data.revisionNotes[0].size() >= 5
+        && request.resource.data.revisionNotes[0].size() <= 240
+        && isPublicPromise(request.resource.data.promiseId)
+        && (request.resource.data.relatedPromiseId == ''
+          || isPublicPromise(request.resource.data.relatedPromiseId));
+      allow update: if isOwner(resource.data.ownerId)
+        && isValidInvestigation(request.resource.data)
+        && areImmutableFieldsUnchanged([
+          'promiseId', 'ownerId', 'authorName', 'contributionType',
+          'relatedPromiseId', 'isPublic', 'createdAt'
+        ])
+        && request.resource.data.revisionCount == resource.data.revisionCount + 1
+        && request.resource.data.revisionNotes.size() == resource.data.revisionNotes.size() + 1
+        && request.resource.data.revisionNotes[0:resource.data.revisionNotes.size()] == resource.data.revisionNotes
+        && request.resource.data.revisionNotes[request.resource.data.revisionNotes.size() - 1] is string
+        && request.resource.data.revisionNotes[request.resource.data.revisionNotes.size() - 1].size() >= 5
+        && request.resource.data.revisionNotes[request.resource.data.revisionNotes.size() - 1].size() <= 240;
       allow delete: if isOwner(resource.data.ownerId);
     }
 

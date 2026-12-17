@@ -648,8 +648,10 @@ private fun KeptAndroidApp(
             actors = state.actorsForPromise(storyPromise.id),
             events = state.eventsForPromise(storyPromise.id),
             records = state.recordsForPromise(storyPromise.id),
+            investigations = state.investigationsForPromise(storyPromise.id),
             verifications = state.verificationsByPromise[storyPromise.id].orEmpty(),
             relatedStories = state.relatedStoriesFor(storyPromise),
+            allPromises = state.allPromises,
             initialShowVerifyForm = storyVerifyMode,
             currentUserId = state.user?.uid,
             onDismiss = { storyPromiseId = null },
@@ -695,7 +697,7 @@ private fun KeptAndroidApp(
                     sourceDomain = domain,
                 )
             },
-            onAddRecord = { type, title, sub, summary, alloc, spent, url, srcTitle, domain ->
+            onAddRecord = { type, title, sub, summary, proposed, alloc, spent, progressPct, recipients, url, srcTitle, domain ->
                 vm.addStoryRecord(
                     activity = activity,
                     promiseId = storyPromise.id,
@@ -703,17 +705,46 @@ private fun KeptAndroidApp(
                     title = title,
                     subtitle = sub,
                     summary = summary,
+                    proposedUsd = proposed,
                     allocatedUsd = alloc,
                     spentUsd = spent,
+                    progressPercent = progressPct,
+                    recipients = recipients,
                     sourceUrl = url,
                     sourceTitle = srcTitle,
                     sourceDomain = domain,
+                )
+            },
+            onAddInvestigation = { type, title, body, relatedId, url, srcTitle, domain ->
+                vm.addInvestigation(
+                    activity = activity,
+                    promiseId = storyPromise.id,
+                    contributionType = type,
+                    title = title,
+                    body = body,
+                    relatedPromiseId = relatedId,
+                    sourceUrl = url,
+                    sourceTitle = srcTitle,
+                    sourceDomain = domain,
+                )
+            },
+            onReviseInvestigation = { existing, title, body, url, srcTitle, domain, changeNote ->
+                vm.reviseInvestigation(
+                    activity = activity,
+                    existing = existing,
+                    title = title,
+                    body = body,
+                    sourceUrl = url,
+                    sourceTitle = srcTitle,
+                    sourceDomain = domain,
+                    changeNote = changeNote,
                 )
             },
             onDeleteVerification = { verId -> vm.deleteVerification(verId) },
             onDeleteActor = { actorId -> vm.deleteStoryActor(actorId) },
             onDeleteEvent = { eventId -> vm.deleteStoryEvent(eventId) },
             onDeleteRecord = { recId -> vm.deleteStoryRecord(recId) },
+            onDeleteInvestigation = { invId -> vm.deleteInvestigation(invId) },
         )
     }
 

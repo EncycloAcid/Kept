@@ -10,6 +10,8 @@ import com.kept.civic.BuildConfig
 import com.kept.civic.model.ActorRoleType
 import com.kept.civic.model.BackdropKey
 import com.kept.civic.model.CivicPromise
+import com.kept.civic.model.CommunityInvestigation
+import com.kept.civic.model.InvestigationType
 import com.kept.civic.model.OfficialRole
 import com.kept.civic.model.PolicyCategory
 import com.kept.civic.model.PoliticianRecord
@@ -21,6 +23,7 @@ import com.kept.civic.model.StoryEvent
 import com.kept.civic.model.StoryRecord
 import com.kept.civic.model.StoryRecordType
 import com.kept.civic.model.TimelineStage
+import com.kept.civic.model.formatShortDate
 import com.kept.civic.model.publicAuthorName
 import kotlinx.coroutines.tasks.await
 import java.time.Instant
@@ -195,13 +198,50 @@ class KeptRepository {
                         title = doc.getString("title").orEmpty(),
                         subtitle = doc.getString("subtitle").orEmpty(),
                         summary = doc.getString("summary").orEmpty(),
+                        proposedUsd = doc.getLong("proposedUsd") ?: 0L,
                         allocatedUsd = doc.getLong("allocatedUsd") ?: 0L,
                         spentUsd = doc.getLong("spentUsd") ?: 0L,
+                        progressPercent = (doc.getLong("progressPercent") ?: 0L).toInt().coerceIn(0, 100),
+                        recipients = doc.getString("recipients").orEmpty(),
                         sourceUrl = doc.getString("sourceUrl").orEmpty(),
                         sourceTitle = doc.getString("sourceTitle").orEmpty(),
                         sourceDomain = doc.getString("sourceDomain").orEmpty(),
                         isPublic = doc.getBoolean("isPublic") ?: true,
                         createdAt = doc.getString("createdAt").orEmpty(),
+                    )
+                }
+                onUpdate(list)
+            }
+    }
+
+    fun observePublicInvestigations(
+        onUpdate: (List<CommunityInvestigation>) -> Unit,
+    ): ListenerRegistration {
+        return db.collection("investigations")
+            .whereEqualTo("isPublic", true)
+            .addSnapshotListener { snap, err ->
+                if (err != null) return@addSnapshotListener
+                val list = snap?.documents.orEmpty().map { doc ->
+                    val rawNotes = (doc.get("revisionNotes") as? List<*>)
+                        ?.mapNotNull { it as? String }
+                        .orEmpty()
+                    CommunityInvestigation(
+                        id = doc.id,
+                        promiseId = doc.getString("promiseId").orEmpty(),
+                        ownerId = doc.getString("ownerId").orEmpty(),
+                        authorName = doc.getString("authorName") ?: "Civic Contributor",
+                        contributionType = InvestigationType.fromValue(doc.getString("contributionType")),
+                        title = doc.getString("title").orEmpty(),
+                        body = doc.getString("body").orEmpty(),
+                        relatedPromiseId = doc.getString("relatedPromiseId").orEmpty(),
+                        sourceUrl = doc.getString("sourceUrl").orEmpty(),
+                        sourceTitle = doc.getString("sourceTitle").orEmpty(),
+                        sourceDomain = doc.getString("sourceDomain").orEmpty(),
+                        revisionCount = (doc.getLong("revisionCount") ?: 1L).toInt().coerceAtLeast(1),
+                        revisionNotes = rawNotes,
+                        isPublic = doc.getBoolean("isPublic") ?: true,
+                        createdAt = doc.getString("createdAt").orEmpty(),
+                        updatedAt = doc.getString("updatedAt") ?: doc.getString("createdAt").orEmpty(),
                     )
                 }
                 onUpdate(list)
@@ -358,8 +398,11 @@ class KeptRepository {
         title: String,
         subtitle: String,
         summary: String,
+        proposedUsd: Long,
         allocatedUsd: Long,
         spentUsd: Long,
+        progressPercent: Int,
+        recipients: String,
         sourceUrl: String,
         sourceTitle: String,
         sourceDomain: String,
@@ -372,8 +415,11 @@ class KeptRepository {
             "title" to title,
             "subtitle" to subtitle,
             "summary" to summary,
+            "proposedUsd" to proposedUsd.coerceAtLeast(0L),
             "allocatedUsd" to allocatedUsd.coerceAtLeast(0L),
             "spentUsd" to spentUsd.coerceAtLeast(0L),
+            "progressPercent" to progressPercent.coerceIn(0, 100),
+            "recipients" to recipients.trim().take(240),
             "sourceUrl" to sourceUrl,
             "sourceTitle" to sourceTitle,
             "sourceDomain" to sourceDomain,
@@ -381,6 +427,71 @@ class KeptRepository {
             "createdAt" to nowIsoMillis(),
         )
         db.collection("story_records").add(payload).await()
+    }
+
+    suspend fun createInvestigation(
+        user: FirebaseUser,
+        promiseId: String,
+        contributionType: InvestigationType,
+        title: String,
+        body: String,
+        relatedPromiseId: String,
+        sourceUrl: String,
+        sourceTitle: String,
+        sourceDomain: String,
+    ) {
+        val now = nowIsoMillis()
+        val initialNote = "Rev 1 (${formatShortDate(now)}): Initial submission"
+        val payload = hashMapOf(
+            "promiseId" to promiseId,
+            "ownerId" to user.uid,
+            "authorName" to publicAuthorName(user.displayName),
+            "contributionType" to contributionType.value,
+            "title" to title,
+            "body" to body,
+            "relatedPromiseId" to relatedPromiseId.trim(),
+            "sourceUrl" to sourceUrl,
+            "sourceTitle" to sourceTitle,
+            "sourceDomain" to sourceDomain,
+            "revisionCount" to 1,
+            "revisionNotes" to listOf(initialNote),
+            "isPublic" to true,
+            "createdAt" to now,
+            "updatedAt" to now,
+        )
+        db.collection("investigations").add(payload).await()
+    }
+
+    suspend fun reviseInvestigation(
+        existing: CommunityInvestigation,
+        title: String,
+        body: String,
+        sourceUrl: String,
+        sourceTitle: String,
+        sourceDomain: String,
+        changeNote: String,
+    ) {
+        val now = nowIsoMillis()
+        val nextRev = existing.revisionCount + 1
+        val cleanNote = changeNote.trim().take(180)
+        val entry = "Rev $nextRev (${formatShortDate(now)}): $cleanNote"
+        val updatedNotes = existing.revisionNotes + entry
+        db.collection("investigations").document(existing.id).update(
+            mapOf(
+                "title" to title,
+                "body" to body,
+                "sourceUrl" to sourceUrl,
+                "sourceTitle" to sourceTitle,
+                "sourceDomain" to sourceDomain,
+                "revisionCount" to nextRev,
+                "revisionNotes" to updatedNotes,
+                "updatedAt" to now,
+            ),
+        ).await()
+    }
+
+    suspend fun deleteInvestigation(investigationId: String) {
+        db.collection("investigations").document(investigationId).delete().await()
     }
 
     suspend fun deletePromise(promiseId: String) {
