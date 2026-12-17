@@ -18,6 +18,11 @@ android {
         versionName = "1.0.0"
 
         buildConfigField("String", "FIRESTORE_DATABASE_ID", "\"kept-db\"")
+
+        // Phones (64- and 32-bit ARM) and x86_64 emulators. Skipping 32-bit x86 keeps the map engine smaller.
+        ndk {
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
+        }
     }
 
     buildTypes {
@@ -72,6 +77,9 @@ dependencies {
 
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("androidx.exifinterface:exifinterface:1.3.7")
+
+    // Real map for Explore. Map data from OpenStreetMap, served free by OpenFreeMap (no API key).
+    implementation("org.maplibre.gl:android-sdk:11.13.5")
 
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.9.0")

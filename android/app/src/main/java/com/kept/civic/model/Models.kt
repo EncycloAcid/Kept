@@ -368,8 +368,9 @@ data class GeoRegionNode(
     val city: String,
     val districts: List<String>,
     val matchKeywords: List<String>,
-    val mapX: Float,
-    val mapY: Float,
+    /** Where the place's pin sits on the map. */
+    val lat: Double,
+    val lng: Double,
     val shortLabel: String,
     val governmentSummary: String,
 )

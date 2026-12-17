@@ -222,6 +222,7 @@ private fun KeptAndroidApp(
             discovery = discovery,
             effectiveStatusFor = { state.effectiveStatusFor(it) },
             promiseCountFor = { state.geoPromiseCountFor(it) },
+            placeCounts = state.geoPinCounts(),
             onSelectionChange = { geoSelection = it },
             onBack = { exploreOpen = false },
             onOpenPoliticianProfile = { profileActorName = it },

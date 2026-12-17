@@ -1,45 +1,60 @@
 package com.kept.civic.ui.components
 
-import androidx.compose.foundation.Canvas
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material3.BottomSheetScaffold
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberBottomSheetScaffoldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.kept.civic.data.GeoDirectory
@@ -53,7 +68,7 @@ import com.kept.civic.model.PromiseStatus
 import com.kept.civic.model.formatCompactUsd
 import com.kept.civic.ui.theme.KeptColors
 import com.kept.civic.ui.theme.KeptSpace
-import kotlin.math.hypot
+import kotlinx.coroutines.launch
 
 private enum class GeoResultTab(val label: String) {
     PEOPLE("People"),
@@ -62,202 +77,422 @@ private enum class GeoResultTab(val label: String) {
     STORIES("Stories"),
 }
 
-/** Explore by place: pick a spot on the map or drill down, then see who and what is tracked there. */
+private const val FEDERAL = "Federal (Nationwide)"
+
+/**
+ * Explore by place: a full-screen map with a pin for every tracked place. Tap a pin, search, or pick from
+ * the panel at the bottom; drag the panel up to see who and what is tracked there.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun GovernmentExplorerScreen(
     selection: GeoSelection,
     discovery: GeoDiscoveryResult,
     effectiveStatusFor: (CivicPromise) -> PromiseStatus,
     promiseCountFor: (GeoSelection) -> Int,
+    placeCounts: Map<String, Int>,
     onSelectionChange: (GeoSelection) -> Unit,
     onBack: () -> Unit,
     onOpenPoliticianProfile: (actorName: String) -> Unit,
     onOpenPromiseStory: (promiseId: String) -> Unit,
+    startExpanded: Boolean = false,
 ) {
     var tab by remember { mutableStateOf(GeoResultTab.PROMISES) }
     var query by remember { mutableStateOf("") }
+    val focus = LocalFocusManager.current
+    val scope = rememberCoroutineScope()
+    val scaffoldState = rememberBottomSheetScaffoldState(
+        bottomSheetState = androidx.compose.material3.rememberStandardBottomSheetState(
+            initialValue = if (startExpanded) SheetValue.Expanded else SheetValue.PartiallyExpanded,
+        ),
+    )
     val activeRegions = remember(selection) { GeoDirectory.activeRegionsFor(selection) }
     val searchHits = remember(query) { GeoDirectory.searchRegions(query) }
 
-    fun selectRegion(node: GeoRegionNode, district: String? = null) {
+    fun select(next: GeoSelection) {
         query = ""
-        onSelectionChange(GeoSelection(node.country, node.state, node.county, node.city, district))
+        focus.clearFocus()
+        onSelectionChange(next)
     }
+    fun selectRegion(node: GeoRegionNode, district: String? = null) =
+        select(GeoSelection(node.country, node.state, node.county, node.city, district))
+
+    val pins = GeoDirectory.regions.map { node ->
+        val state = when {
+            selection.city != null && GeoDirectory.matchesRegion(node, selection) -> PinState.SELECTED
+            selection.isEmpty || node in activeRegions -> PinState.ACTIVE
+            else -> PinState.DIM
+        }
+        MapPin(
+            id = node.id,
+            label = node.shortLabel,
+            lat = node.lat,
+            lng = node.lng,
+            count = placeCounts[node.id] ?: 0,
+            state = state,
+        )
+    }
+    val camera = remember(selection) { cameraFor(selection, activeRegions) }
 
     FullScreenPage(onBack = onBack) {
-        Column(Modifier.fillMaxSize()) {
-            PageTopBar(onBack = onBack, title = "Explore", modifier = Modifier.statusBarsPadding())
-            LazyColumn(modifier = Modifier.fillMaxSize()) {
-                item(key = "search") {
-                    Column(
-                        modifier = Modifier.padding(horizontal = KeptSpace.screen),
-                        verticalArrangement = Arrangement.spacedBy(KeptSpace.s),
-                    ) {
-                        KeptTextField(
-                            value = query,
-                            onValueChange = { if (it.length <= 60) query = it },
-                            label = "Search a city, state or district",
-                            leadingIcon = Icons.Outlined.Search,
-                        )
-                        if (query.isNotBlank()) {
-                            if (searchHits.isEmpty()) {
-                                EmptyNote("No match. Try Boston, Austin, California or Paris.")
-                            }
-                            searchHits.forEach { node ->
-                                val district = node.districts.firstOrNull { it.lowercase().contains(query.trim().lowercase()) }
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .clickable { selectRegion(node, district) }
-                                        .padding(vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(KeptSpace.m),
-                                ) {
-                                    Icon(Icons.Outlined.LocationOn, contentDescription = null, tint = KeptColors.InkSecondary, modifier = Modifier.size(18.dp))
-                                    Text(
-                                        text = if (district != null) "${node.city} · $district" else "${node.city}, ${node.state}",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = KeptColors.InkPrimary,
-                                    )
-                                }
-                            }
-                        }
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val topInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+            val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+            val searchBarSpace = topInset + 64.dp
+            val peek = 248.dp + bottomInset
+            val sheetMaxHeight = maxHeight - searchBarSpace - 8.dp
+            val expanded = scaffoldState.bottomSheetState.targetValue == SheetValue.Expanded
+
+            if (LocalOnBackPressedDispatcherOwner.current != null) {
+                // Back closes the search, then lowers the panel, then leaves the page.
+                BackHandler(enabled = query.isNotEmpty() || expanded) {
+                    if (query.isNotEmpty()) {
+                        query = ""
+                        focus.clearFocus()
+                    } else {
+                        scope.launch { scaffoldState.bottomSheetState.partialExpand() }
                     }
                 }
-                item(key = "map") {
-                    GeoMap(
-                        regions = GeoDirectory.regions,
-                        activeRegionIds = activeRegions.map { it.id }.toSet(),
-                        selection = selection,
-                        onSelectRegion = { selectRegion(it) },
-                        modifier = Modifier.padding(horizontal = KeptSpace.screen, vertical = KeptSpace.l),
-                    )
-                }
-                item(key = "place") {
-                    PlacePicker(
-                        selection = selection,
-                        promiseCountFor = promiseCountFor,
-                        onSelectionChange = onSelectionChange,
-                        summary = activeRegions.singleOrNull()?.governmentSummary,
-                        modifier = Modifier.padding(horizontal = KeptSpace.screen),
-                    )
-                }
-                item(key = "tabs") {
-                    PillTabs(
-                        labels = GeoResultTab.entries.map { t ->
-                            val n = when (t) {
-                                GeoResultTab.PEOPLE -> discovery.politicians.size
-                                GeoResultTab.PROMISES -> discovery.promises.size
-                                GeoResultTab.PROJECTS -> discovery.projects.size
-                                GeoResultTab.STORIES -> discovery.stories.size
-                            }
-                            "${t.label} $n"
-                        },
-                        selectedIndex = tab.ordinal,
-                        onSelect = { tab = GeoResultTab.entries[it] },
-                        modifier = Modifier.padding(top = KeptSpace.xl, bottom = KeptSpace.s),
-                    )
-                }
-                item(key = "results-${tab.name}") {
-                    Column(
+            }
+
+            BottomSheetScaffold(
+                scaffoldState = scaffoldState,
+                sheetPeekHeight = peek,
+                sheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+                sheetContainerColor = KeptColors.Surface,
+                sheetContentColor = KeptColors.InkPrimary,
+                sheetTonalElevation = 0.dp,
+                sheetShadowElevation = 12.dp,
+                sheetDragHandle = {
+                    Box(
                         modifier = Modifier
-                            .padding(horizontal = KeptSpace.screen)
-                            .padding(top = KeptSpace.s, bottom = KeptSpace.xxl)
-                            .navigationBarsPadding(),
-                        verticalArrangement = Arrangement.spacedBy(KeptSpace.s),
+                            .padding(top = 10.dp, bottom = 6.dp)
+                            .size(width = 36.dp, height = 4.dp)
+                            .clip(CircleShape)
+                            .background(KeptColors.HairlineStrong),
+                    )
+                },
+                containerColor = KeptColors.Canvas,
+                sheetContent = {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = sheetMaxHeight),
+                        contentPadding = PaddingValues(bottom = KeptSpace.xxl + bottomInset),
                     ) {
-                        when (tab) {
-                            GeoResultTab.PEOPLE ->
-                                if (discovery.politicians.isEmpty()) EmptyNote("No one tracked here yet.")
-                                else discovery.politicians.forEach { PersonResult(it) { onOpenPoliticianProfile(it.actorName) } }
+                        item(key = "place") {
+                            PlaceHeader(
+                                selection = selection,
+                                activeRegions = activeRegions,
+                                promiseTotal = discovery.promises.size,
+                                promiseCountFor = promiseCountFor,
+                                onSelectionChange = ::select,
+                            )
+                        }
+                        item(key = "tabs") {
+                            PillTabs(
+                                labels = GeoResultTab.entries.map { t ->
+                                    val n = when (t) {
+                                        GeoResultTab.PEOPLE -> discovery.politicians.size
+                                        GeoResultTab.PROMISES -> discovery.promises.size
+                                        GeoResultTab.PROJECTS -> discovery.projects.size
+                                        GeoResultTab.STORIES -> discovery.stories.size
+                                    }
+                                    "${t.label} $n"
+                                },
+                                selectedIndex = tab.ordinal,
+                                onSelect = {
+                                    tab = GeoResultTab.entries[it]
+                                    scope.launch { scaffoldState.bottomSheetState.expand() }
+                                },
+                                modifier = Modifier.padding(top = KeptSpace.l, bottom = KeptSpace.s),
+                            )
+                        }
+                        item(key = "results-${tab.name}") {
+                            Column(
+                                modifier = Modifier
+                                    .padding(horizontal = KeptSpace.screen)
+                                    .padding(top = KeptSpace.s),
+                                verticalArrangement = Arrangement.spacedBy(KeptSpace.s),
+                            ) {
+                                when (tab) {
+                                    GeoResultTab.PEOPLE ->
+                                        if (discovery.politicians.isEmpty()) EmptyNote("No one tracked here yet.")
+                                        else discovery.politicians.forEach { PersonResult(it) { onOpenPoliticianProfile(it.actorName) } }
 
-                            GeoResultTab.PROMISES ->
-                                if (discovery.promises.isEmpty()) EmptyNote("No promises tracked here yet.")
-                                else discovery.promises.forEach { p ->
-                                    PromiseResult(p, effectiveStatusFor(p), p.officialName) { onOpenPromiseStory(p.id) }
+                                    GeoResultTab.PROMISES ->
+                                        if (discovery.promises.isEmpty()) EmptyNote("No promises tracked here yet.")
+                                        else discovery.promises.forEach { p ->
+                                            PromiseResult(p, effectiveStatusFor(p), p.officialName) { onOpenPromiseStory(p.id) }
+                                        }
+
+                                    GeoResultTab.PROJECTS ->
+                                        if (discovery.projects.isEmpty()) EmptyNote("No budgets or projects tracked here yet.")
+                                        else discovery.projects.forEach { ProjectResult(it) { onOpenPromiseStory(it.promise.id) } }
+
+                                    GeoResultTab.STORIES ->
+                                        if (discovery.stories.isEmpty()) EmptyNote("No stories here yet.")
+                                        else discovery.stories.forEach { st ->
+                                            PromiseResult(
+                                                st.promise,
+                                                st.effectiveStatus,
+                                                "${st.actorCount} involved · ${st.eventCount} steps",
+                                            ) { onOpenPromiseStory(st.promise.id) }
+                                        }
                                 }
-
-                            GeoResultTab.PROJECTS ->
-                                if (discovery.projects.isEmpty()) EmptyNote("No budgets or projects tracked here yet.")
-                                else discovery.projects.forEach { ProjectResult(it) { onOpenPromiseStory(it.promise.id) } }
-
-                            GeoResultTab.STORIES ->
-                                if (discovery.stories.isEmpty()) EmptyNote("No stories here yet.")
-                                else discovery.stories.forEach { s ->
-                                    PromiseResult(
-                                        s.promise,
-                                        s.effectiveStatus,
-                                        "${s.actorCount} involved · ${s.eventCount} steps",
-                                    ) { onOpenPromiseStory(s.promise.id) }
-                                }
+                            }
                         }
                     }
+                },
+            ) {
+                KeptMap(
+                    pins = pins,
+                    camera = camera,
+                    onPinTap = { id -> GeoDirectory.regions.firstOrNull { it.id == id }?.let { selectRegion(it) } },
+                    modifier = Modifier.fillMaxSize(),
+                    topInset = searchBarSpace,
+                    bottomInset = peek,
+                )
+            }
+
+            // Floating back button and search bar over the map.
+            Column(
+                modifier = Modifier
+                    .statusBarsPadding()
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    CircleIconButton(
+                        icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = "Back",
+                        onClick = onBack,
+                        size = 48.dp,
+                        container = KeptColors.SurfaceElevated,
+                    )
+                    MapSearchBar(
+                        query = query,
+                        onQueryChange = { if (it.length <= 60) query = it },
+                        onSearch = { searchHits.firstOrNull()?.let { selectRegion(it) } },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                if (query.isNotBlank()) {
+                    SearchResults(query = query, hits = searchHits, onPick = { node, district -> selectRegion(node, district) })
                 }
             }
         }
     }
 }
 
-/** Breadcrumb of the chosen place, plus the options for the next level down. */
+/** Where the map looks for each level of place. */
+private fun cameraFor(selection: GeoSelection, active: List<GeoRegionNode>): MapCamera {
+    val focus = active.firstOrNull()
+    fun points(nodes: List<GeoRegionNode>) = nodes.map { it.lat to it.lng }
+    return when {
+        focus == null -> MapCamera.Fit(points(GeoDirectory.regions))
+        selection.district != null -> MapCamera.Center(focus.lat, focus.lng, 12.0)
+        selection.city != null -> MapCamera.Center(focus.lat, focus.lng, 11.0)
+        selection.county != null -> MapCamera.Center(focus.lat, focus.lng, 8.5)
+        selection.state == FEDERAL -> MapCamera.Fit(points(GeoDirectory.regions.filter { it.country == selection.country }))
+        selection.state != null -> MapCamera.Fit(points(active), maxZoom = 6.0)
+        selection.country != null -> MapCamera.Fit(points(active), maxZoom = 5.0)
+        else -> MapCamera.Fit(points(GeoDirectory.regions))
+    }
+}
+
 @Composable
-private fun PlacePicker(
-    selection: GeoSelection,
-    promiseCountFor: (GeoSelection) -> Int,
-    onSelectionChange: (GeoSelection) -> Unit,
-    summary: String?,
+private fun MapSearchBar(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    onSearch: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val crumbs = listOfNotNull(
-        selection.country?.let { it to GeoSelection(country = it) },
-        selection.state?.let { it to GeoSelection(selection.country, it) },
-        selection.county?.let { it to GeoSelection(selection.country, selection.state, it) },
-        selection.city?.let { it to GeoSelection(selection.country, selection.state, selection.county, it) },
-        selection.district?.let { it to selection },
-    )
+    Row(
+        modifier = modifier
+            .height(48.dp)
+            .clip(CircleShape)
+            .background(KeptColors.SurfaceElevated)
+            .padding(start = 16.dp, end = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Icon(Icons.Outlined.Search, contentDescription = null, tint = KeptColors.InkSecondary, modifier = Modifier.size(20.dp))
+        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+            if (query.isEmpty()) {
+                Text(
+                    text = "Search a city, state or district",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = KeptColors.InkMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            BasicTextField(
+                value = query,
+                onValueChange = onQueryChange,
+                singleLine = true,
+                textStyle = MaterialTheme.typography.bodyMedium.copy(color = KeptColors.InkPrimary),
+                cursorBrush = SolidColor(KeptColors.Accent),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { onSearch() }),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        if (query.isNotEmpty()) {
+            Icon(
+                Icons.Rounded.Close,
+                contentDescription = "Clear search",
+                tint = KeptColors.InkSecondary,
+                modifier = Modifier
+                    .size(28.dp)
+                    .clip(CircleShape)
+                    .clickable { onQueryChange("") }
+                    .padding(4.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun SearchResults(query: String, hits: List<GeoRegionNode>, onPick: (GeoRegionNode, String?) -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(KeptColors.SurfaceElevated)
+            .padding(vertical = 6.dp),
+    ) {
+        if (hits.isEmpty()) {
+            Text(
+                text = "No match. Try Boston, Austin, California or Paris.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = KeptColors.InkSecondary,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+            )
+        }
+        hits.take(6).forEach { node ->
+            val district = node.districts.firstOrNull { it.lowercase().contains(query.trim().lowercase()) }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onPick(node, district) }
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(KeptSpace.m),
+            ) {
+                Icon(Icons.Outlined.LocationOn, contentDescription = null, tint = KeptColors.InkSecondary, modifier = Modifier.size(20.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(district ?: node.city, style = MaterialTheme.typography.bodyMedium, color = KeptColors.InkPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    MetaText(if (district != null) "${node.city}, ${node.state}" else "${node.state} · ${node.country}")
+                }
+            }
+        }
+    }
+}
+
+/** The chosen place, the way back up, and the places one level down. */
+@Composable
+private fun PlaceHeader(
+    selection: GeoSelection,
+    activeRegions: List<GeoRegionNode>,
+    promiseTotal: Int,
+    promiseCountFor: (GeoSelection) -> Int,
+    onSelectionChange: (GeoSelection) -> Unit,
+) {
+    val parents = buildList {
+        if (!selection.isEmpty) add("Everywhere" to GeoSelection())
+        if (selection.state != null) add(selection.country!! to GeoSelection(country = selection.country))
+        if (selection.county != null && selection.state != FEDERAL) add(selection.state!! to GeoSelection(selection.country, selection.state))
+        if (selection.city != null && selection.county != null) {
+            // Counties with a single city are skipped on the way down, so go back to the state instead.
+            if (GeoDirectory.citiesFor(selection.country, selection.state, selection.county).size > 1) {
+                add(selection.county to GeoSelection(selection.country, selection.state, selection.county))
+            }
+        }
+        if (selection.district != null) add(selection.city!! to selection.copy(district = null))
+    }
+    val title = selection.district ?: selection.city ?: selection.county ?: selection.state ?: selection.country ?: "Everywhere"
+    val subtitle = when {
+        selection.city != null -> activeRegions.singleOrNull()?.governmentSummary
+        else -> listOf(
+            if (activeRegions.size == 1) "1 place" else "${activeRegions.size} places",
+            if (promiseTotal == 1) "1 promise" else "$promiseTotal promises",
+        ).joinToString(" · ")
+    }
     val (nextLabel, options, pick) = when {
-        selection.country == null -> Triple("Country", GeoDirectory.countries()) { v: String -> GeoSelection(country = v) }
-        selection.state == null -> Triple("State or region", GeoDirectory.statesFor(selection.country)) { v: String -> autoFill(selection.copy(state = v)) }
-        selection.county == null -> Triple("County", GeoDirectory.countiesFor(selection.country, selection.state)) { v: String -> autoFill(selection.copy(county = v)) }
-        selection.city == null -> Triple("City", GeoDirectory.citiesFor(selection.country, selection.state, selection.county)) { v: String -> selection.copy(city = v) }
-        selection.district == null -> Triple("District", GeoDirectory.districtsFor(selection)) { v: String -> selection.copy(district = v) }
+        selection.country == null -> Triple("Countries", GeoDirectory.countries()) { v: String -> GeoSelection(country = v) }
+        selection.state == null -> Triple("States and regions", GeoDirectory.statesFor(selection.country)) { v: String -> autoFill(selection.copy(state = v)) }
+        selection.county == null -> Triple("Counties", GeoDirectory.countiesFor(selection.country, selection.state)) { v: String -> autoFill(selection.copy(county = v)) }
+        selection.city == null -> Triple("Cities", GeoDirectory.citiesFor(selection.country, selection.state, selection.county)) { v: String -> selection.copy(city = v) }
+        selection.district == null -> Triple("Districts", GeoDirectory.districtsFor(selection)) { v: String -> selection.copy(district = v) }
         else -> Triple(null, emptyList()) { _: String -> selection }
     }
 
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(KeptSpace.m)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(
-                text = "Everywhere",
-                style = MaterialTheme.typography.titleMedium,
-                color = if (crumbs.isEmpty()) KeptColors.InkPrimary else KeptColors.InkMuted,
-                modifier = Modifier.clickable { onSelectionChange(GeoSelection()) },
-            )
-            crumbs.forEachIndexed { idx, (label, target) ->
-                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = KeptColors.InkMuted, modifier = Modifier.size(16.dp))
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = if (idx == crumbs.lastIndex) KeptColors.InkPrimary else KeptColors.InkMuted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier
-                        .weight(1f, fill = false)
-                        .clickable { onSelectionChange(target) },
-                )
+    Column(verticalArrangement = Arrangement.spacedBy(KeptSpace.m), modifier = Modifier.padding(top = KeptSpace.s)) {
+        Column(
+            modifier = Modifier.padding(horizontal = KeptSpace.screen),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            if (parents.isNotEmpty()) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    parents.forEachIndexed { i, (label, target) ->
+                        if (i > 0) Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = KeptColors.InkMuted, modifier = Modifier.size(14.dp))
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = KeptColors.InkSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .weight(1f, fill = false)
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable { onSelectionChange(target) }
+                                .padding(vertical = 2.dp, horizontal = 2.dp),
+                        )
+                    }
+                }
+            }
+            Text(title, style = MaterialTheme.typography.headlineSmall, color = KeptColors.InkPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (subtitle != null) MetaText(subtitle, maxLines = 2)
+        }
+        if (nextLabel != null && options.isNotEmpty()) {
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = KeptSpace.screen),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                items(options) { opt ->
+                    val count = promiseCountFor(pick(opt))
+                    PlaceChip(label = opt, count = count, onClick = { onSelectionChange(pick(opt)) })
+                }
             }
         }
-        if (summary != null) MetaText(summary, maxLines = 3)
-        if (nextLabel != null && options.isNotEmpty()) {
-            FieldLabel(nextLabel)
-            ChoiceChips(
-                options = options,
-                selected = null,
-                label = { opt ->
-                    val count = if (selection.country == null) promiseCountFor(GeoSelection(country = opt)) else null
-                    if (count != null && count > 0) "$opt  $count" else opt
-                },
-                onSelect = { onSelectionChange(pick(it)) },
-            )
+    }
+}
+
+@Composable
+private fun PlaceChip(label: String, count: Int, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .height(38.dp)
+            .clip(CircleShape)
+            .background(KeptColors.SurfaceElevated)
+            .clickable(onClick = onClick)
+            .padding(start = 14.dp, end = if (count > 0) 6.dp else 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = KeptColors.InkPrimary, maxLines = 1)
+        if (count > 0) {
+            Box(
+                modifier = Modifier
+                    .size(26.dp)
+                    .clip(CircleShape)
+                    .background(KeptColors.InkPrimary),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(count.toString(), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = KeptColors.Canvas)
+            }
         }
     }
 }
@@ -272,76 +507,6 @@ private fun autoFill(sel: GeoSelection): GeoSelection {
         GeoDirectory.citiesFor(next.country, next.state, next.county).singleOrNull()?.let { next = next.copy(city = it) }
     }
     return next
-}
-
-@Composable
-private fun GeoMap(
-    regions: List<GeoRegionNode>,
-    activeRegionIds: Set<String>,
-    selection: GeoSelection,
-    onSelectRegion: (GeoRegionNode) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val land = KeptColors.SurfaceElevated
-    val coast = KeptColors.HairlineStrong
-    val accent = KeptColors.Accent
-    val idle = KeptColors.InkMuted
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(190.dp)
-            .clip(RoundedCornerShape(24.dp))
-            .background(KeptColors.Surface)
-            .pointerInput(regions) {
-                detectTapGestures { tap ->
-                    val w = size.width.toFloat().coerceAtLeast(1f)
-                    val h = size.height.toFloat().coerceAtLeast(1f)
-                    val nearest = regions.minByOrNull { hypot(tap.x - it.mapX * w, tap.y - it.mapY * h) }
-                    if (nearest != null && hypot(tap.x - nearest.mapX * w, tap.y - nearest.mapY * h) <= 80f) {
-                        onSelectRegion(nearest)
-                    }
-                }
-            },
-    ) {
-        Canvas(Modifier.fillMaxSize()) {
-            val w = size.width
-            val h = size.height
-            val na = Path().apply {
-                moveTo(w * 0.08f, h * 0.22f); lineTo(w * 0.24f, h * 0.18f); lineTo(w * 0.56f, h * 0.21f)
-                lineTo(w * 0.69f, h * 0.30f); lineTo(w * 0.63f, h * 0.48f); lineTo(w * 0.55f, h * 0.66f)
-                lineTo(w * 0.42f, h * 0.72f); lineTo(w * 0.34f, h * 0.84f); lineTo(w * 0.25f, h * 0.68f)
-                lineTo(w * 0.13f, h * 0.57f); lineTo(w * 0.09f, h * 0.39f); close()
-            }
-            val eu = Path().apply {
-                moveTo(w * 0.77f, h * 0.24f); lineTo(w * 0.91f, h * 0.21f); lineTo(w * 0.94f, h * 0.42f)
-                lineTo(w * 0.87f, h * 0.58f); lineTo(w * 0.78f, h * 0.52f); lineTo(w * 0.75f, h * 0.36f); close()
-            }
-            listOf(na, eu).forEach {
-                drawPath(it, color = land)
-                drawPath(it, color = coast, style = Stroke(width = 1.2f))
-            }
-            regions.firstOrNull { it.id == "us-federal" }?.let { dc ->
-                val dash = PathEffect.dashPathEffect(floatArrayOf(6f, 6f), 0f)
-                regions.filter { it.country == "United States" && it.id != dc.id }.forEach { city ->
-                    val on = city.id in activeRegionIds && !selection.isEmpty
-                    drawLine(
-                        color = if (on) accent.copy(alpha = 0.5f) else Color(0x14FFFFFF),
-                        start = Offset(dc.mapX * w, dc.mapY * h),
-                        end = Offset(city.mapX * w, city.mapY * h),
-                        strokeWidth = if (on) 2f else 1f,
-                        pathEffect = dash,
-                    )
-                }
-            }
-            regions.forEach { node ->
-                val c = Offset(node.mapX * w, node.mapY * h)
-                val on = !selection.isEmpty && node.id in activeRegionIds
-                if (on) drawCircle(accent.copy(alpha = 0.22f), radius = 22f, center = c)
-                drawCircle(if (on) accent else idle, radius = if (on) 8f else 6f, center = c)
-                drawCircle(KeptColors.Surface, radius = 2.5f, center = c)
-            }
-        }
-    }
 }
 
 @Composable

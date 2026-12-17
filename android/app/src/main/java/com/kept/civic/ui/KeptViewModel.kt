@@ -296,6 +296,10 @@ data class KeptUiState(
         return DiscoveryHighlight(promiseId = promise.id, badge = badge, subtitle = subtitle)
     }
 
+    /** Promises made in each place, keyed by region id. Each promise is counted once. */
+    fun geoPinCounts(): Map<String, Int> =
+        allPromises.mapNotNull { GeoDirectory.homeRegionFor(it)?.id }.groupingBy { it }.eachCount()
+
     fun geoPromiseCountFor(selection: GeoSelection): Int {
         return allPromises.count { GeoDirectory.jurisdictionMatchLevel(it, selection) != null }
     }

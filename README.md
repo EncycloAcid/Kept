@@ -37,3 +37,9 @@ npx firebase-tools deploy --only firestore:rules,storage
 Each post can carry a photo, picked on the phone or pasted as an `https://` image link. Posts without one fall back to a built-in background.
 
 Pasted links work as soon as the Firestore rules are deployed. Uploading from the phone also needs **Cloud Storage** switched on once: Firebase console → **Storage** → **Get started**. New Firebase projects need the Blaze (pay-as-you-go) plan to create a Storage bucket. Then deploy `storage.rules` as above; until then the app tells people to paste a link instead.
+
+## Map in Explore
+
+Explore shows a real street map drawn with [MapLibre](https://maplibre.org/). Map data comes from [OpenStreetMap](https://www.openstreetmap.org/copyright) and is served free by [OpenFreeMap](https://openfreemap.org/), so there is no API key or account to set up. The dark map style lives in `android/app/src/main/assets/map/kept_dark.json` and is adapted from OpenFreeMap's dark style. The map needs an internet connection, and the attribution ("i") button on the map must stay visible.
+
+Each place's pin sits at the coordinates in `GeoDirectory.kt` and shows how many promises were made there.
