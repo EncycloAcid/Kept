@@ -7,6 +7,7 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.OAuthProvider
 import com.google.firebase.firestore.ListenerRegistration
+import com.kept.civic.data.GeoDirectory
 import com.kept.civic.data.KeptRepository
 import com.kept.civic.data.PromiseEndorsement
 import com.kept.civic.data.SeedPoliticianCatalog
@@ -17,6 +18,11 @@ import com.kept.civic.model.BackdropKey
 import com.kept.civic.model.CivicPromise
 import com.kept.civic.model.CommunityInvestigation
 import com.kept.civic.model.DiscoveryHighlight
+import com.kept.civic.model.GeoDiscoveryResult
+import com.kept.civic.model.GeoPoliticianHit
+import com.kept.civic.model.GeoProjectHit
+import com.kept.civic.model.GeoSelection
+import com.kept.civic.model.GeoStoryHit
 import com.kept.civic.model.GraphNodeKind
 import com.kept.civic.model.InvestigationType
 import com.kept.civic.model.OfficialRole
@@ -283,6 +289,92 @@ data class KeptUiState(
                 "Local spotlight" to "${promise.officialName} · ${promise.location}"
         }
         return DiscoveryHighlight(promiseId = promise.id, badge = badge, subtitle = subtitle)
+    }
+
+    fun geoPromiseCountFor(selection: GeoSelection): Int {
+        return allPromises.count { GeoDirectory.jurisdictionMatchLevel(it, selection) != null }
+    }
+
+    fun discoverForGeo(selection: GeoSelection): GeoDiscoveryResult {
+        val levelRank = mapOf("Local" to 0, "State" to 1, "Agency" to 2, "Federal" to 3)
+        val matchedPairs = allPromises
+            .mapNotNull { p ->
+                val level = GeoDirectory.jurisdictionMatchLevel(p, selection) ?: return@mapNotNull null
+                p to level
+            }
+            .sortedWith(
+                compareBy<Pair<CivicPromise, String>> { levelRank[it.second] ?: 9 }
+                    .thenByDescending { it.first.endorseCount },
+            )
+
+        val matchedPromises = matchedPairs.map { it.first }
+        val levelByPromiseId = matchedPairs.associate { it.first.id to it.second }
+
+        // Discover politicians & governing bodies connected to the matched promises
+        val actorBuckets = linkedMapOf<String, MutableList<Pair<StoryActor, String>>>()
+        for ((promise, level) in matchedPairs) {
+            val actors = actorsForPromise(promise.id)
+                .filter { it.roleType != ActorRoleType.AFFECTED_PARTY }
+            for (actor in actors) {
+                val key = actor.name.trim().lowercase(Locale.US)
+                actorBuckets.getOrPut(key) { mutableListOf() }.add(actor to level)
+            }
+        }
+
+        val politicians = actorBuckets.values.map { entries ->
+            val primary = entries.minByOrNull { it.first.roleType.ordinal }?.first ?: entries.first().first
+            val bestLevel = entries.minByOrNull { levelRank[it.second] ?: 9 }?.second ?: "Local"
+            val bio = bioForActor(primary.name)
+            GeoPoliticianHit(
+                actorName = primary.name,
+                officeLabel = bio?.currentOffice ?: primary.roleType.label,
+                jurisdictionLevel = bestLevel,
+                roleSummary = primary.roleSummary,
+                promiseCount = entries.map { it.first.promiseId }.distinct().size,
+                bio = bio,
+            )
+        }.sortedWith(
+            compareBy<GeoPoliticianHit> { if (it.bio != null) 0 else 1 }
+                .thenBy { levelRank[it.jurisdictionLevel] ?: 9 }
+                .thenByDescending { it.promiseCount },
+        )
+
+        // Discover government projects (public spending, bonds, infrastructure grants)
+        val projects = matchedPairs.flatMap { (promise, level) ->
+            recordsForPromise(promise.id)
+                .filter { it.recordType == StoryRecordType.FUNDING }
+                .map { rec ->
+                    GeoProjectHit(
+                        record = rec,
+                        promise = promise,
+                        effectiveStatus = effectiveStatusFor(promise),
+                        jurisdictionLevel = level,
+                    )
+                }
+        }
+
+        // Discover full connected stories (with actor, timeline, and investigation stats)
+        val stories = matchedPairs.map { (promise, level) ->
+            val evts = eventsForPromise(promise.id)
+            val latest = evts.lastOrNull()?.let { "${it.eventDate}: ${it.title}" }
+            GeoStoryHit(
+                promise = promise,
+                effectiveStatus = effectiveStatusFor(promise),
+                actorCount = actorsForPromise(promise.id).size,
+                eventCount = evts.size,
+                investigationCount = investigationsForPromise(promise.id).size,
+                latestMilestone = latest,
+                jurisdictionLevel = levelByPromiseId[promise.id] ?: level,
+            )
+        }
+
+        return GeoDiscoveryResult(
+            selection = selection,
+            politicians = politicians,
+            promises = matchedPromises,
+            projects = projects,
+            stories = stories,
+        )
     }
 
     val visibleFeed: List<CivicPromise>

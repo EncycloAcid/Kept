@@ -35,16 +35,17 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Login
 import androidx.compose.material.icons.automirrored.rounded.Logout
-import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.Groups
+import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.Explore
+import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -76,11 +77,13 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.kept.civic.model.GeoSelection
 import com.kept.civic.model.RoleFilter
 import com.kept.civic.model.StatusFilter
 import com.kept.civic.model.publicAuthorName
 import com.kept.civic.ui.KeptViewModel
 import com.kept.civic.ui.components.ActorProfileSheet
+import com.kept.civic.ui.components.GovernmentExplorerSheet
 import com.kept.civic.ui.components.PostPromiseBottomSheet
 import com.kept.civic.ui.components.PromiseReelSlide
 import com.kept.civic.ui.components.StoryDetailsSheet
@@ -115,6 +118,8 @@ private fun KeptAndroidApp(
     var storyPromiseId by remember { mutableStateOf<String?>(null) }
     var storyVerifyMode by remember { mutableStateOf(false) }
     var profileActorName by remember { mutableStateOf<String?>(null) }
+    var geoExplorerOpen by remember { mutableStateOf(false) }
+    var geoSelection by remember { mutableStateOf(GeoSelection()) }
     var postSheetOpen by remember { mutableStateOf(false) }
 
     LaunchedEffect(state.snackbarMessage) {
@@ -557,7 +562,7 @@ private fun KeptAndroidApp(
                 }
             }
 
-            // Sleek Modern Bottom Navigation Bar (Feed, Randomize, +, Story, Saved)
+            // Sleek Modern Bottom Navigation Bar (Feed, Gov Map, +, Story, Saved)
             Surface(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -574,21 +579,20 @@ private fun KeptAndroidApp(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     ModernDockItem(
-                        icon = if (state.roleFilter != RoleFilter.SAVED) {
+                        icon = if (state.roleFilter != RoleFilter.SAVED && !geoExplorerOpen) {
                             Icons.Rounded.Explore
                         } else {
                             Icons.Outlined.Explore
                         },
                         label = "Feed",
-                        active = state.roleFilter != RoleFilter.SAVED,
+                        active = state.roleFilter != RoleFilter.SAVED && !geoExplorerOpen,
                         onClick = { vm.setRoleFilter(RoleFilter.ALL) },
                     )
                     ModernDockItem(
-                        icon = Icons.Outlined.AutoAwesome,
-                        label = "Random",
-                        active = state.discoveryHighlight != null,
-                        enabled = state.allPromises.isNotEmpty(),
-                        onClick = { vm.randomizeDiscovery(activePromise?.id) },
+                        icon = if (geoExplorerOpen) Icons.Rounded.Public else Icons.Outlined.Public,
+                        label = "Gov Map",
+                        active = geoExplorerOpen || !geoSelection.isEmpty,
+                        onClick = { geoExplorerOpen = true },
                     )
                     Surface(
                         modifier = Modifier
@@ -780,6 +784,29 @@ private fun KeptAndroidApp(
                 )
             },
             onDeletePoliticianRecord = { recId -> vm.deletePoliticianRecord(recId) },
+        )
+    }
+
+    // Interactive Geographic Explorer ("Explore Your Government") Sheet
+    if (geoExplorerOpen) {
+        val discovery = remember(geoSelection, state.allPromises, state.firestoreActors, state.firestoreEvents, state.firestoreRecords, state.firestoreInvestigations, state.verificationsByPromise) {
+            state.discoverForGeo(geoSelection)
+        }
+        GovernmentExplorerSheet(
+            selection = geoSelection,
+            discovery = discovery,
+            effectiveStatusFor = { p -> state.effectiveStatusFor(p) },
+            promiseCountFor = { sel -> state.geoPromiseCountFor(sel) },
+            onSelectionChange = { next -> geoSelection = next },
+            onDismiss = { geoExplorerOpen = false },
+            onOpenPoliticianProfile = { actorName ->
+                geoExplorerOpen = false
+                profileActorName = actorName
+            },
+            onOpenPromiseStory = { targetPromiseId ->
+                geoExplorerOpen = false
+                vm.jumpToPromise(targetPromiseId)
+            },
         )
     }
 

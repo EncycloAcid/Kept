@@ -342,6 +342,70 @@ data class DiscoveryHighlight(
     val subtitle: String,
 )
 
+data class GeoSelection(
+    val country: String? = null,
+    val state: String? = null,
+    val county: String? = null,
+    val city: String? = null,
+    val district: String? = null,
+) {
+    val isEmpty: Boolean
+        get() = country == null && state == null && county == null && city == null && district == null
+
+    val breadcrumb: String
+        get() = listOfNotNull(country, state, county, city, district)
+            .joinToString(" › ")
+            .ifEmpty { "All tracked governments" }
+}
+
+data class GeoRegionNode(
+    val id: String,
+    val country: String,
+    val state: String,
+    val county: String,
+    val city: String,
+    val districts: List<String>,
+    val matchKeywords: List<String>,
+    val mapX: Float,
+    val mapY: Float,
+    val shortLabel: String,
+    val governmentSummary: String,
+)
+
+data class GeoPoliticianHit(
+    val actorName: String,
+    val officeLabel: String,
+    val jurisdictionLevel: String,
+    val roleSummary: String,
+    val promiseCount: Int,
+    val bio: PoliticianBio?,
+)
+
+data class GeoProjectHit(
+    val record: StoryRecord,
+    val promise: CivicPromise,
+    val effectiveStatus: PromiseStatus,
+    val jurisdictionLevel: String,
+)
+
+data class GeoStoryHit(
+    val promise: CivicPromise,
+    val effectiveStatus: PromiseStatus,
+    val actorCount: Int,
+    val eventCount: Int,
+    val investigationCount: Int,
+    val latestMilestone: String?,
+    val jurisdictionLevel: String,
+)
+
+data class GeoDiscoveryResult(
+    val selection: GeoSelection,
+    val politicians: List<GeoPoliticianHit>,
+    val promises: List<CivicPromise>,
+    val projects: List<GeoProjectHit>,
+    val stories: List<GeoStoryHit>,
+)
+
 sealed interface UrlValidation {
     data class Valid(val url: String, val domain: String) : UrlValidation
     data class Invalid(val error: String) : UrlValidation
