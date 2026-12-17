@@ -14,20 +14,21 @@ import com.kept.civic.model.PolicyCategory
 import com.kept.civic.model.PromiseStatus
 import com.kept.civic.model.SourceVerification
 import com.kept.civic.model.publicAuthorName
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.tasks.await
-import kotlinx.coroutines.withContext
-import org.json.JSONObject
-import java.net.HttpURLConnection
-import java.net.URL
-import java.net.URLEncoder
 import java.time.Instant
+import java.time.temporal.ChronoUnit
 
-data class EndorseResult(val endorsed: Boolean, val endorseCount: Int)
+data class PromiseEndorsement(
+    val id: String,
+    val promiseId: String,
+    val ownerId: String,
+)
 
 class KeptRepository {
     val auth = Firebase.auth
     private val db = Firebase.firestore(Firebase.app, BuildConfig.FIRESTORE_DATABASE_ID)
+
+    private fun nowIsoMillis(): String = Instant.now().truncatedTo(ChronoUnit.MILLIS).toString()
 
     fun observePublicPromises(
         onUpdate: (List<CivicPromise>) -> Unit,
@@ -97,18 +98,19 @@ class KeptRepository {
             }
     }
 
-    fun observeUserEndorsements(
-        userId: String,
-        onUpdate: (Set<String>) -> Unit,
+    fun observePublicEndorsements(
+        onUpdate: (List<PromiseEndorsement>) -> Unit,
     ): ListenerRegistration {
         return db.collection("endorsements")
-            .whereEqualTo("ownerId", userId)
+            .whereEqualTo("isPublic", true)
             .addSnapshotListener { snap, err ->
                 if (err != null) return@addSnapshotListener
-                val ids = snap?.documents.orEmpty()
-                    .mapNotNull { it.getString("promiseId") }
-                    .toSet()
-                onUpdate(ids)
+                val list = snap?.documents.orEmpty().mapNotNull { doc ->
+                    val promiseId = doc.getString("promiseId") ?: return@mapNotNull null
+                    val ownerId = doc.getString("ownerId") ?: return@mapNotNull null
+                    PromiseEndorsement(id = doc.id, promiseId = promiseId, ownerId = ownerId)
+                }
+                onUpdate(list)
             }
     }
 
@@ -127,7 +129,7 @@ class KeptRepository {
         sourceDomain: String,
         backdropKey: BackdropKey,
     ): String {
-        val now = Instant.now().toString()
+        val now = nowIsoMillis()
         val payload = hashMapOf(
             "ownerId" to user.uid,
             "authorName" to publicAuthorName(user.displayName),
@@ -171,7 +173,7 @@ class KeptRepository {
             "sourceDomain" to sourceDomain,
             "note" to note,
             "isPublic" to true,
-            "createdAt" to Instant.now().toString(),
+            "createdAt" to nowIsoMillis(),
         )
         db.collection("verifications").add(payload).await()
     }
@@ -184,41 +186,25 @@ class KeptRepository {
         db.collection("verifications").document(verificationId).delete().await()
     }
 
-    suspend fun toggleEndorsement(user: FirebaseUser, promiseId: String): EndorseResult {
-        val token = user.getIdToken(false).await().token
-            ?: throw IllegalStateException("Unable to obtain authentication token.")
-        val encodedId = URLEncoder.encode(promiseId, "UTF-8")
-        val endpoint = "${BuildConfig.KEPT_API_BASE_URL}/api/promises/$encodedId/endorse"
-
-        return withContext(Dispatchers.IO) {
-            val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
-                requestMethod = "POST"
-                connectTimeout = 15_000
-                readTimeout = 15_000
-                doOutput = true
-                setRequestProperty("Authorization", "Bearer $token")
-                setRequestProperty("Content-Type", "application/json")
-            }
-            try {
-                conn.outputStream.use { it.write("{}".toByteArray()) }
-                val code = conn.responseCode
-                val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-                val body = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
-                if (code !in 200..299) {
-                    val msg = runCatching { JSONObject(body).optString("error") }
-                        .getOrNull()
-                        .orEmpty()
-                        .ifBlank { "Unable to update endorsement (HTTP $code)." }
-                    throw IllegalStateException(msg)
-                }
-                val json = JSONObject(body)
-                EndorseResult(
-                    endorsed = json.optBoolean("endorsed", false),
-                    endorseCount = json.optInt("endorseCount", 0),
-                )
-            } finally {
-                conn.disconnect()
-            }
+    suspend fun toggleEndorsement(
+        user: FirebaseUser,
+        promiseId: String,
+        currentlyEndorsed: Boolean,
+    ): Boolean {
+        val docId = "${promiseId}_${user.uid}"
+        val ref = db.collection("endorsements").document(docId)
+        return if (currentlyEndorsed) {
+            ref.delete().await()
+            false
+        } else {
+            val payload = hashMapOf(
+                "promiseId" to promiseId,
+                "ownerId" to user.uid,
+                "isPublic" to true,
+                "createdAt" to nowIsoMillis(),
+            )
+            ref.set(payload).await()
+            true
         }
     }
 }

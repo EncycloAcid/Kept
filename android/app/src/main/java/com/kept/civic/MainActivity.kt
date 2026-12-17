@@ -222,9 +222,11 @@ private fun KeptAndroidApp(
                     ) { page ->
                         val item = feed[page]
                         val vers = state.verificationsByPromise[item.id].orEmpty()
+                        val liveExtraEndorsements = state.liveEndorsementsCountByPromise[item.id] ?: 0
                         PromiseReelSlide(
                             promise = item,
                             verifications = vers,
+                            displayEndorseCount = item.endorseCount + liveExtraEndorsements,
                             index = page,
                             total = feed.size,
                             isEndorsed = item.id in state.endorsedIds,
@@ -238,8 +240,8 @@ private fun KeptAndroidApp(
                                 drawerVerifyMode = verifyMode
                             },
                             onShare = {
-                                val shareUrl = "${BuildConfig.KEPT_API_BASE_URL}/?promise=${item.id}"
-                                val text = "${item.officialName} promised: \"${item.title}\" — verify sources on Kept: $shareUrl"
+                                val latestSource = vers.firstOrNull()?.sourceUrl ?: item.sourceUrl
+                                val text = "${item.officialName} (${item.location}) promised: \"${item.title}\" — Source: $latestSource"
                                 val sendIntent = Intent(Intent.ACTION_SEND).apply {
                                     type = "text/plain"
                                     putExtra(Intent.EXTRA_SUBJECT, "Kept Civic Promise")

@@ -22,12 +22,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.CalendarToday
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.LocationOn
-import androidx.compose.material.icons.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Shuffle
 import androidx.compose.material.icons.rounded.Bookmark
@@ -68,6 +68,7 @@ import com.kept.civic.ui.theme.badgeInk
 fun PromiseReelSlide(
     promise: CivicPromise,
     verifications: List<SourceVerification>,
+    displayEndorseCount: Int,
     index: Int,
     total: Int,
     isEndorsed: Boolean,
@@ -323,7 +324,7 @@ fun PromiseReelSlide(
                             }
                             Spacer(modifier = Modifier.width(8.dp))
                             Icon(
-                                imageVector = Icons.Outlined.OpenInNew,
+                                imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
                                 contentDescription = "Open source",
                                 tint = KeptColors.InkSecondary,
                                 modifier = Modifier.size(16.dp),
@@ -428,7 +429,7 @@ fun PromiseReelSlide(
                 ) {
                     ActionRailButton(
                         icon = if (isEndorsed) Icons.Rounded.Bookmark else Icons.Outlined.BookmarkBorder,
-                        label = promise.endorseCount.toString(),
+                        label = displayEndorseCount.toString(),
                         containerColor = if (isEndorsed) KeptColors.StatusKeptBg else Color(0xB0111316),
                         iconTint = if (isEndorsed) KeptColors.StatusKeptInk else KeptColors.InkPrimary,
                         enabled = !isEndorsing,

@@ -8,6 +8,7 @@ import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.OAuthProvider
 import com.google.firebase.firestore.ListenerRegistration
 import com.kept.civic.data.KeptRepository
+import com.kept.civic.data.PromiseEndorsement
 import com.kept.civic.model.BackdropKey
 import com.kept.civic.model.CivicPromise
 import com.kept.civic.model.OfficialRole
@@ -30,13 +31,22 @@ data class KeptUiState(
     val allPromises: List<CivicPromise> = emptyList(),
     val feedOrderIds: List<String> = emptyList(),
     val verificationsByPromise: Map<String, List<SourceVerification>> = emptyMap(),
-    val endorsedIds: Set<String> = emptySet(),
+    val endorsements: List<PromiseEndorsement> = emptyList(),
     val roleFilter: RoleFilter = RoleFilter.ALL,
     val statusFilter: StatusFilter = StatusFilter.ALL,
     val endorsingPromiseId: String? = null,
     val shuffleVersion: Int = 0,
     val snackbarMessage: String? = null,
 ) {
+    val endorsedIds: Set<String>
+        get() {
+            val uid = user?.uid ?: return emptySet()
+            return endorsements.filter { it.ownerId == uid }.map { it.promiseId }.toSet()
+        }
+
+    val liveEndorsementsCountByPromise: Map<String, Int>
+        get() = endorsements.groupingBy { it.promiseId }.eachCount()
+
     val visibleFeed: List<CivicPromise>
         get() {
             val byId = allPromises.associateBy { it.id }
@@ -46,11 +56,12 @@ data class KeptUiState(
                     if (item.id !in feedOrderIds) add(item)
                 }
             }
+            val savedSet = endorsedIds
             return ordered.filter { item ->
                 val matchesRole = when (roleFilter) {
                     RoleFilter.ALL -> true
                     RoleFilter.SAVED ->
-                        item.id in endorsedIds || (user != null && item.ownerId == user.uid)
+                        item.id in savedSet || (user != null && item.ownerId == user.uid)
                     else -> item.officialRole.value == roleFilter.key
                 }
                 if (!matchesRole) return@filter false
@@ -78,21 +89,15 @@ class KeptViewModel(
 
     private val authListener = FirebaseAuth.AuthStateListener { firebaseAuth ->
         val nextUser = firebaseAuth.currentUser
-        _uiState.update { it.copy(user = nextUser) }
-        endorsementsListener?.remove()
-        endorsementsListener = null
-
-        if (nextUser == null) {
-            _uiState.update {
-                it.copy(
-                    endorsedIds = emptySet(),
-                    roleFilter = if (it.roleFilter == RoleFilter.SAVED) RoleFilter.ALL else it.roleFilter,
-                )
-            }
-        } else {
-            endorsementsListener = repo.observeUserEndorsements(nextUser.uid) { ids ->
-                _uiState.update { it.copy(endorsedIds = ids) }
-            }
+        _uiState.update { current ->
+            current.copy(
+                user = nextUser,
+                roleFilter = if (nextUser == null && current.roleFilter == RoleFilter.SAVED) {
+                    RoleFilter.ALL
+                } else {
+                    current.roleFilter
+                },
+            )
         }
     }
 
@@ -130,6 +135,10 @@ class KeptViewModel(
             },
             onError = { /* non-fatal */ },
         )
+
+        endorsementsListener = repo.observePublicEndorsements { list ->
+            _uiState.update { it.copy(endorsements = list) }
+        }
     }
 
     override fun onCleared() {
@@ -218,10 +227,13 @@ class KeptViewModel(
     fun toggleEndorse(activity: Activity, promiseId: String) {
         viewModelScope.launch {
             val activeUser = ensureSignedIn(activity) ?: return@launch
+            val currentlyEndorsed = _uiState.value.endorsements.any {
+                it.promiseId == promiseId && it.ownerId == activeUser.uid
+            }
             _uiState.update { it.copy(endorsingPromiseId = promiseId) }
             try {
-                val res = repo.toggleEndorsement(activeUser, promiseId)
-                showMessage(if (res.endorsed) "Saved & endorsed" else "Removed from saved")
+                val nowEndorsed = repo.toggleEndorsement(activeUser, promiseId, currentlyEndorsed)
+                showMessage(if (nowEndorsed) "Saved & endorsed" else "Removed from saved")
             } catch (err: Exception) {
                 showMessage(err.localizedMessage ?: "Could not update endorsement.")
             } finally {

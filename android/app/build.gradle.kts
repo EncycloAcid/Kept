@@ -17,11 +17,6 @@ android {
         versionCode = 1
         versionName = "1.0.0"
 
-        buildConfigField(
-            "String",
-            "KEPT_API_BASE_URL",
-            "\"https://kept-1002673700437.us-east1.run.app\""
-        )
         buildConfigField("String", "FIRESTORE_DATABASE_ID", "\"kept-db\"")
     }
 

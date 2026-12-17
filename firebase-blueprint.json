@@ -78,7 +78,7 @@
         },
         "endorseCount": {
           "type": "integer",
-          "description": "Server-maintained count of user endorsements."
+          "description": "Immutable baseline endorsement count (0 on client create); live user endorsements are tallied from /endorsements."
         },
         "isPublic": {
           "type": "boolean",
@@ -86,12 +86,12 @@
         },
         "createdAt": {
           "type": "string",
-          "description": "ISO 8601 creation timestamp.",
+          "description": "UTC ISO 8601 creation timestamp.",
           "maxLength": 40
         },
         "updatedAt": {
           "type": "string",
-          "description": "ISO 8601 last-update timestamp.",
+          "description": "UTC ISO 8601 last-update timestamp.",
           "maxLength": 40
         }
       },
@@ -168,7 +168,7 @@
         },
         "createdAt": {
           "type": "string",
-          "description": "ISO 8601 creation timestamp.",
+          "description": "UTC ISO 8601 creation timestamp.",
           "maxLength": 40
         }
       },
@@ -187,7 +187,7 @@
     },
     "Endorsement": {
       "title": "Promise Endorsement",
-      "description": "Server-managed record tracking whether a signed-in user endorsed/saved a promise.",
+      "description": "Per-user bookmark/endorsement record (deterministic ID promiseId_uid) used to tally live endorsements without cross-user promise writes.",
       "type": "object",
       "properties": {
         "promiseId": {
@@ -200,15 +200,20 @@
           "description": "Firebase Auth UID of the user who endorsed the promise.",
           "maxLength": 128
         },
+        "isPublic": {
+          "type": "boolean",
+          "description": "Publicly countable non-PII endorsement record."
+        },
         "createdAt": {
           "type": "string",
-          "description": "ISO 8601 creation timestamp.",
+          "description": "UTC ISO 8601 creation timestamp.",
           "maxLength": 40
         }
       },
       "required": [
         "promiseId",
         "ownerId",
+        "isPublic",
         "createdAt"
       ]
     }
@@ -224,7 +229,7 @@
     },
     "/endorsements/{endorsementId}": {
       "schema": "Endorsement",
-      "description": "Private per-user endorsement records managed atomically by the backend."
+      "description": "Publicly countable non-PII user endorsements with deterministic ID promiseId_uid; users may only create or delete their own endorsement."
     }
   }
 }
