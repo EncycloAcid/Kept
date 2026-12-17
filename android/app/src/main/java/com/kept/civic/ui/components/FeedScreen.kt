@@ -44,7 +44,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.kept.civic.model.CivicPromise
 import com.kept.civic.model.PromiseStatus
 import com.kept.civic.ui.theme.KeptColors
@@ -165,13 +164,7 @@ private fun FeedTopBar(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text(
-            text = "Kept",
-            fontSize = 24.sp,
-            fontWeight = FontWeight.ExtraBold,
-            letterSpacing = (-0.8).sp,
-            color = KeptColors.InkPrimary,
-        )
+        KeptWordmark()
         if (filterLabel != null) {
             Row(
                 modifier = Modifier

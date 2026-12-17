@@ -82,6 +82,9 @@ import com.kept.civic.ui.theme.KeptSpace
 import com.kept.civic.ui.theme.dotColor
 import com.kept.civic.ui.theme.pillTextColor
 import com.kept.civic.ui.theme.pillTint
+import com.kept.civic.R
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.semantics.semantics
 
 // ---------------------------------------------------------------------------------------------
 // Imagery
@@ -482,6 +485,29 @@ fun Avatar(name: String, size: Dp = 40.dp, container: Color = KeptColors.Surface
             text = initials,
             style = if (size >= 56.dp) MaterialTheme.typography.titleLarge else MaterialTheme.typography.labelMedium,
             fontWeight = FontWeight.SemiBold,
+            color = KeptColors.InkPrimary,
+        )
+    }
+}
+
+/** The Kept logo: the seal-and-check mark next to the name. */
+@Composable
+fun KeptWordmark(modifier: Modifier = Modifier, markSize: Dp = 26.dp) {
+    Row(
+        modifier = modifier.semantics(mergeDescendants = true) {},
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(7.dp),
+    ) {
+        Image(
+            painter = painterResource(R.drawable.ic_kept_mark),
+            contentDescription = null,
+            modifier = Modifier.size(markSize),
+        )
+        Text(
+            text = "Kept",
+            fontSize = 23.sp,
+            fontWeight = FontWeight.ExtraBold,
+            letterSpacing = (-0.6).sp,
             color = KeptColors.InkPrimary,
         )
     }
