@@ -9,6 +9,9 @@ import com.google.firebase.auth.OAuthProvider
 import com.google.firebase.firestore.ListenerRegistration
 import com.kept.civic.data.KeptRepository
 import com.kept.civic.data.PromiseEndorsement
+import com.kept.civic.data.SeedStoryCatalog
+import com.kept.civic.model.ActorInvolvement
+import com.kept.civic.model.ActorRoleType
 import com.kept.civic.model.BackdropKey
 import com.kept.civic.model.CivicPromise
 import com.kept.civic.model.OfficialRole
@@ -17,6 +20,9 @@ import com.kept.civic.model.PromiseStatus
 import com.kept.civic.model.RoleFilter
 import com.kept.civic.model.SourceVerification
 import com.kept.civic.model.StatusFilter
+import com.kept.civic.model.StoryActor
+import com.kept.civic.model.StoryEvent
+import com.kept.civic.model.TimelineStage
 import com.kept.civic.model.publicAuthorName
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -24,6 +30,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
+import java.util.Locale
 
 data class KeptUiState(
     val user: FirebaseUser? = null,
@@ -32,9 +39,12 @@ data class KeptUiState(
     val feedOrderIds: List<String> = emptyList(),
     val verificationsByPromise: Map<String, List<SourceVerification>> = emptyMap(),
     val endorsements: List<PromiseEndorsement> = emptyList(),
+    val firestoreActors: List<StoryActor> = emptyList(),
+    val firestoreEvents: List<StoryEvent> = emptyList(),
     val roleFilter: RoleFilter = RoleFilter.ALL,
     val statusFilter: StatusFilter = StatusFilter.ALL,
     val endorsingPromiseId: String? = null,
+    val jumpTargetPromiseId: String? = null,
     val shuffleVersion: Int = 0,
     val snackbarMessage: String? = null,
 ) {
@@ -46,6 +56,72 @@ data class KeptUiState(
 
     val liveEndorsementsCountByPromise: Map<String, Int>
         get() = endorsements.groupingBy { it.promiseId }.eachCount()
+
+    /** All actors across all promises (curated seed baselines + live Firestore community records). */
+    val allActors: List<StoryActor>
+        get() {
+            val activeIds = allPromises.map { it.id }.toSet()
+            val seeded = SeedStoryCatalog.actors.filter { it.promiseId in activeIds }
+            val combined = seeded + firestoreActors
+            // Ensure every promise always has at least its Promisor represented
+            val promisesWithPromisor = combined
+                .filter { it.roleType == ActorRoleType.PROMISOR }
+                .map { it.promiseId }
+                .toSet()
+            val implicitPromisors = allPromises
+                .filter { it.id !in promisesWithPromisor }
+                .map { p ->
+                    StoryActor(
+                        id = "implicit-promisor-${p.id}",
+                        promiseId = p.id,
+                        ownerId = p.ownerId,
+                        authorName = p.authorName,
+                        name = p.officialName,
+                        roleType = ActorRoleType.PROMISOR,
+                        roleSummary = "Made the original promise (${p.location}).",
+                        sourceUrl = p.sourceUrl,
+                        sourceTitle = p.sourceTitle,
+                        sourceDomain = p.sourceDomain,
+                        isPublic = true,
+                        createdAt = p.createdAt,
+                        isSeedFallback = true,
+                    )
+                }
+            return combined + implicitPromisors
+        }
+
+    fun actorsForPromise(promiseId: String): List<StoryActor> {
+        return allActors
+            .filter { it.promiseId == promiseId }
+            .sortedBy { it.roleType.ordinal }
+    }
+
+    fun eventsForPromise(promiseId: String): List<StoryEvent> {
+        val seeded = SeedStoryCatalog.events.filter { it.promiseId == promiseId }
+        val live = firestoreEvents.filter { it.promiseId == promiseId }
+        return (seeded + live).sortedBy { it.createdAt }
+    }
+
+    fun effectiveStatusFor(promise: CivicPromise): PromiseStatus {
+        return verificationsByPromise[promise.id]?.firstOrNull()?.verdict ?: promise.status
+    }
+
+    /** Returns every Kept story in which a given person or organization appears. */
+    fun involvementsForActorName(actorName: String): List<ActorInvolvement> {
+        val target = actorName.trim().lowercase(Locale.US)
+        val promisesById = allPromises.associateBy { it.id }
+        return allActors
+            .filter { it.name.trim().lowercase(Locale.US) == target }
+            .mapNotNull { actor ->
+                val promise = promisesById[actor.promiseId] ?: return@mapNotNull null
+                ActorInvolvement(
+                    actor = actor,
+                    promise = promise,
+                    effectiveStatus = effectiveStatusFor(promise),
+                )
+            }
+            .distinctBy { "${it.promise.id}:${it.actor.roleType.value}" }
+    }
 
     val visibleFeed: List<CivicPromise>
         get() {
@@ -67,8 +143,7 @@ data class KeptUiState(
                 if (!matchesRole) return@filter false
 
                 if (statusFilter != StatusFilter.ALL) {
-                    val latest = verificationsByPromise[item.id]?.firstOrNull()
-                    val effective = latest?.verdict ?: item.status
+                    val effective = effectiveStatusFor(item)
                     if (effective.value != statusFilter.key) return@filter false
                 }
                 true
@@ -86,6 +161,8 @@ class KeptViewModel(
     private var promisesListener: ListenerRegistration? = null
     private var verificationsListener: ListenerRegistration? = null
     private var endorsementsListener: ListenerRegistration? = null
+    private var actorsListener: ListenerRegistration? = null
+    private var eventsListener: ListenerRegistration? = null
 
     private val authListener = FirebaseAuth.AuthStateListener { firebaseAuth ->
         val nextUser = firebaseAuth.currentUser
@@ -139,6 +216,14 @@ class KeptViewModel(
         endorsementsListener = repo.observePublicEndorsements { list ->
             _uiState.update { it.copy(endorsements = list) }
         }
+
+        actorsListener = repo.observePublicStoryActors { list ->
+            _uiState.update { it.copy(firestoreActors = list) }
+        }
+
+        eventsListener = repo.observePublicStoryEvents { list ->
+            _uiState.update { it.copy(firestoreEvents = list) }
+        }
     }
 
     override fun onCleared() {
@@ -146,6 +231,8 @@ class KeptViewModel(
         promisesListener?.remove()
         verificationsListener?.remove()
         endorsementsListener?.remove()
+        actorsListener?.remove()
+        eventsListener?.remove()
         super.onCleared()
     }
 
@@ -173,6 +260,23 @@ class KeptViewModel(
                 shuffleVersion = it.shuffleVersion + 1,
             )
         }
+    }
+
+    fun jumpToPromise(promiseId: String) {
+        _uiState.update { current ->
+            val updatedOrder = listOf(promiseId) + current.feedOrderIds.filter { it != promiseId }
+            current.copy(
+                roleFilter = RoleFilter.ALL,
+                statusFilter = StatusFilter.ALL,
+                feedOrderIds = updatedOrder,
+                jumpTargetPromiseId = promiseId,
+                shuffleVersion = current.shuffleVersion + 1,
+            )
+        }
+    }
+
+    fun clearJumpTarget() {
+        _uiState.update { it.copy(jumpTargetPromiseId = null) }
     }
 
     fun shuffleFeed() {
@@ -318,6 +422,68 @@ class KeptViewModel(
         }
     }
 
+    suspend fun addStoryActor(
+        activity: Activity,
+        promiseId: String,
+        name: String,
+        roleType: ActorRoleType,
+        roleSummary: String,
+        sourceUrl: String,
+        sourceTitle: String,
+        sourceDomain: String,
+    ): Boolean {
+        val activeUser = ensureSignedIn(activity) ?: return false
+        return try {
+            repo.createStoryActor(
+                user = activeUser,
+                promiseId = promiseId,
+                name = name,
+                roleType = roleType,
+                roleSummary = roleSummary,
+                sourceUrl = sourceUrl,
+                sourceTitle = sourceTitle,
+                sourceDomain = sourceDomain,
+            )
+            showMessage("Added $name (${roleType.label}) to story")
+            true
+        } catch (err: Exception) {
+            showMessage(err.localizedMessage ?: "Could not add person or organization.")
+            false
+        }
+    }
+
+    suspend fun addStoryEvent(
+        activity: Activity,
+        promiseId: String,
+        eventDate: String,
+        stage: TimelineStage,
+        title: String,
+        description: String,
+        sourceUrl: String,
+        sourceTitle: String,
+        sourceDomain: String,
+    ): Boolean {
+        val activeUser = ensureSignedIn(activity) ?: return false
+        return try {
+            repo.createStoryEvent(
+                user = activeUser,
+                promiseId = promiseId,
+                eventDate = eventDate,
+                stage = stage,
+                title = title,
+                description = description,
+                sourceUrl = sourceUrl,
+                sourceTitle = sourceTitle,
+                sourceDomain = sourceDomain,
+            )
+            showMessage("Added milestone to story timeline")
+            true
+        } catch (err: Exception) {
+            showMessage(err.localizedMessage ?: "Could not add timeline event.")
+            false
+        }
+    }
+
     fun deletePromise(promiseId: String) {
         viewModelScope.launch {
             try {
@@ -336,6 +502,28 @@ class KeptViewModel(
                 showMessage("Verification removed")
             } catch (err: Exception) {
                 showMessage(err.localizedMessage ?: "Could not delete verification.")
+            }
+        }
+    }
+
+    fun deleteStoryActor(actorId: String) {
+        viewModelScope.launch {
+            try {
+                repo.deleteStoryActor(actorId)
+                showMessage("Removed stakeholder from story")
+            } catch (err: Exception) {
+                showMessage(err.localizedMessage ?: "Could not remove stakeholder.")
+            }
+        }
+    }
+
+    fun deleteStoryEvent(eventId: String) {
+        viewModelScope.launch {
+            try {
+                repo.deleteStoryEvent(eventId)
+                showMessage("Removed timeline event")
+            } catch (err: Exception) {
+                showMessage(err.localizedMessage ?: "Could not remove timeline event.")
             }
         }
     }

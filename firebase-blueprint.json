@@ -5,231 +5,117 @@
       "description": "A public promise made by a city, mayor, president, governor, legislature, or public agency, backed by a required source URL.",
       "type": "object",
       "properties": {
-        "ownerId": {
-          "type": "string",
-          "description": "Firebase Auth UID of the user who submitted the promise, or system_seed for initial seeded records.",
-          "maxLength": 128
-        },
-        "authorName": {
-          "type": "string",
-          "description": "Public display name of the submitter.",
-          "maxLength": 80
-        },
-        "officialName": {
-          "type": "string",
-          "description": "Name of the mayor, president, city, governor, or public body making the promise.",
-          "maxLength": 100
-        },
-        "officialRole": {
-          "type": "string",
-          "description": "Office level or entity type.",
-          "pattern": "^(city|mayor|president|governor|legislature|agency)$"
-        },
-        "location": {
-          "type": "string",
-          "description": "City, state, or country where the promise applies.",
-          "maxLength": 80
-        },
-        "category": {
-          "type": "string",
-          "description": "Civic policy area.",
-          "pattern": "^(transit|housing|climate|economy|education|infrastructure|healthcare|safety)$"
-        },
-        "title": {
-          "type": "string",
-          "description": "Short headline summarizing the promised goal.",
-          "maxLength": 160
-        },
-        "details": {
-          "type": "string",
-          "description": "Measurable details and context of the commitment.",
-          "maxLength": 600
-        },
-        "targetDate": {
-          "type": "string",
-          "description": "Expected deadline or timeframe for completion.",
-          "maxLength": 32
-        },
-        "status": {
-          "type": "string",
-          "description": "Initial or owner-reported status of the promise.",
-          "pattern": "^(kept|in_progress|broken|pending)$"
-        },
-        "sourceUrl": {
-          "type": "string",
-          "description": "Required primary source URL confirming the promise or its status.",
-          "maxLength": 500,
-          "pattern": "^https?://[^\\s]+$"
-        },
-        "sourceTitle": {
-          "type": "string",
-          "description": "Short label or headline for the primary source.",
-          "maxLength": 140
-        },
-        "sourceDomain": {
-          "type": "string",
-          "description": "Normalized hostname extracted from sourceUrl.",
-          "maxLength": 100
-        },
-        "backdropKey": {
-          "type": "string",
-          "description": "Editorial backdrop artwork key for the vertical card.",
-          "pattern": "^(city-hall|capitol|transit|neighborhood)$"
-        },
-        "endorseCount": {
-          "type": "integer",
-          "description": "Immutable baseline endorsement count (0 on client create); live user endorsements are tallied from /endorsements."
-        },
-        "isPublic": {
-          "type": "boolean",
-          "description": "Whether the promise is publicly listed in the civic feed."
-        },
-        "createdAt": {
-          "type": "string",
-          "description": "UTC ISO 8601 creation timestamp.",
-          "maxLength": 40
-        },
-        "updatedAt": {
-          "type": "string",
-          "description": "UTC ISO 8601 last-update timestamp.",
-          "maxLength": 40
-        }
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "authorName": { "type": "string", "maxLength": 80 },
+        "officialName": { "type": "string", "maxLength": 100 },
+        "officialRole": { "type": "string", "pattern": "^(city|mayor|president|governor|legislature|agency)$" },
+        "location": { "type": "string", "maxLength": 80 },
+        "category": { "type": "string", "pattern": "^(transit|housing|climate|economy|education|infrastructure|healthcare|safety)$" },
+        "title": { "type": "string", "maxLength": 160 },
+        "details": { "type": "string", "maxLength": 600 },
+        "targetDate": { "type": "string", "maxLength": 32 },
+        "status": { "type": "string", "pattern": "^(kept|in_progress|broken|pending)$" },
+        "sourceUrl": { "type": "string", "maxLength": 500, "pattern": "^https?://[^\\s]+$" },
+        "sourceTitle": { "type": "string", "maxLength": 140 },
+        "sourceDomain": { "type": "string", "maxLength": 100 },
+        "backdropKey": { "type": "string", "pattern": "^(city-hall|capitol|transit|neighborhood)$" },
+        "endorseCount": { "type": "integer" },
+        "isPublic": { "type": "boolean" },
+        "createdAt": { "type": "string", "maxLength": 35 },
+        "updatedAt": { "type": "string", "maxLength": 35 }
       },
       "required": [
-        "ownerId",
-        "authorName",
-        "officialName",
-        "officialRole",
-        "location",
-        "category",
-        "title",
-        "details",
-        "targetDate",
-        "status",
-        "sourceUrl",
-        "sourceTitle",
-        "sourceDomain",
-        "backdropKey",
-        "endorseCount",
-        "isPublic",
-        "createdAt",
-        "updatedAt"
+        "ownerId", "authorName", "officialName", "officialRole", "location",
+        "category", "title", "details", "targetDate", "status",
+        "sourceUrl", "sourceTitle", "sourceDomain", "backdropKey",
+        "endorseCount", "isPublic", "createdAt", "updatedAt"
       ]
     },
     "Verification": {
       "title": "Source Verification",
-      "description": "A user-submitted status update confirming whether a promised goal was completed, in progress, or broken, backed by a required source URL.",
+      "description": "A user-submitted status update confirming whether a promised goal was completed, backed by a required source URL.",
       "type": "object",
       "properties": {
-        "promiseId": {
-          "type": "string",
-          "description": "ID of the promise document this verification applies to.",
-          "maxLength": 128
-        },
-        "ownerId": {
-          "type": "string",
-          "description": "Firebase Auth UID of the verifying user, or system_seed for seeded verifications.",
-          "maxLength": 128
-        },
-        "authorName": {
-          "type": "string",
-          "description": "Public display name of the user submitting the verification.",
-          "maxLength": 80
-        },
-        "verdict": {
-          "type": "string",
-          "description": "Confirmed status of the promised goal.",
-          "pattern": "^(kept|in_progress|broken|pending)$"
-        },
-        "sourceUrl": {
-          "type": "string",
-          "description": "Required primary source URL confirming the goal status.",
-          "maxLength": 500,
-          "pattern": "^https?://[^\\s]+$"
-        },
-        "sourceTitle": {
-          "type": "string",
-          "description": "Title or publication name of the verification source.",
-          "maxLength": 140
-        },
-        "sourceDomain": {
-          "type": "string",
-          "description": "Normalized hostname extracted from sourceUrl.",
-          "maxLength": 100
-        },
-        "note": {
-          "type": "string",
-          "description": "Concise factual summary explaining how the source confirms the verdict.",
-          "maxLength": 500
-        },
-        "isPublic": {
-          "type": "boolean",
-          "description": "Whether the verification is visible in the public source log."
-        },
-        "createdAt": {
-          "type": "string",
-          "description": "UTC ISO 8601 creation timestamp.",
-          "maxLength": 40
-        }
+        "promiseId": { "type": "string", "maxLength": 128 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "authorName": { "type": "string", "maxLength": 80 },
+        "verdict": { "type": "string", "pattern": "^(kept|in_progress|broken|pending)$" },
+        "sourceUrl": { "type": "string", "maxLength": 500, "pattern": "^https?://[^\\s]+$" },
+        "sourceTitle": { "type": "string", "maxLength": 140 },
+        "sourceDomain": { "type": "string", "maxLength": 100 },
+        "note": { "type": "string", "maxLength": 500 },
+        "isPublic": { "type": "boolean" },
+        "createdAt": { "type": "string", "maxLength": 35 }
       },
       "required": [
-        "promiseId",
-        "ownerId",
-        "authorName",
-        "verdict",
-        "sourceUrl",
-        "sourceTitle",
-        "sourceDomain",
-        "note",
-        "isPublic",
-        "createdAt"
+        "promiseId", "ownerId", "authorName", "verdict",
+        "sourceUrl", "sourceTitle", "sourceDomain", "note",
+        "isPublic", "createdAt"
       ]
     },
     "Endorsement": {
       "title": "Promise Endorsement",
-      "description": "Per-user bookmark/endorsement record (deterministic ID promiseId_uid) used to tally live endorsements without cross-user promise writes.",
+      "description": "Per-user bookmark/endorsement record (deterministic ID promiseId_uid).",
       "type": "object",
       "properties": {
-        "promiseId": {
-          "type": "string",
-          "description": "ID of the endorsed promise.",
-          "maxLength": 128
-        },
-        "ownerId": {
-          "type": "string",
-          "description": "Firebase Auth UID of the user who endorsed the promise.",
-          "maxLength": 128
-        },
-        "isPublic": {
-          "type": "boolean",
-          "description": "Publicly countable non-PII endorsement record."
-        },
-        "createdAt": {
-          "type": "string",
-          "description": "UTC ISO 8601 creation timestamp.",
-          "maxLength": 40
-        }
+        "promiseId": { "type": "string", "maxLength": 128 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "isPublic": { "type": "boolean" },
+        "createdAt": { "type": "string", "maxLength": 35 }
+      },
+      "required": ["promiseId", "ownerId", "isPublic", "createdAt"]
+    },
+    "StoryActor": {
+      "title": "Person or Organization Involved",
+      "description": "Documents a person or organization's specific role behind a promise (Promisor, Decision-maker, Implementer, Funder, Affected party, or Oversight) with a cited source.",
+      "type": "object",
+      "properties": {
+        "promiseId": { "type": "string", "maxLength": 128 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "authorName": { "type": "string", "maxLength": 80 },
+        "name": { "type": "string", "maxLength": 100 },
+        "roleType": { "type": "string", "pattern": "^(promisor|decision_maker|implementer|funder|affected_party|oversight)$" },
+        "roleSummary": { "type": "string", "maxLength": 240 },
+        "sourceUrl": { "type": "string", "maxLength": 500, "pattern": "^https?://[^\\s]+$" },
+        "sourceTitle": { "type": "string", "maxLength": 140 },
+        "sourceDomain": { "type": "string", "maxLength": 100 },
+        "isPublic": { "type": "boolean" },
+        "createdAt": { "type": "string", "maxLength": 35 }
       },
       "required": [
-        "promiseId",
-        "ownerId",
-        "isPublic",
-        "createdAt"
+        "promiseId", "ownerId", "authorName", "name", "roleType", "roleSummary",
+        "sourceUrl", "sourceTitle", "sourceDomain", "isPublic", "createdAt"
+      ]
+    },
+    "StoryEvent": {
+      "title": "Story Timeline Milestone",
+      "description": "A chronological milestone in the chain of events behind a promise, backed by a required source URL.",
+      "type": "object",
+      "properties": {
+        "promiseId": { "type": "string", "maxLength": 128 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "authorName": { "type": "string", "maxLength": 80 },
+        "eventDate": { "type": "string", "maxLength": 32 },
+        "stage": { "type": "string", "pattern": "^(announced|funding|vote|implementation|oversight|outcome)$" },
+        "title": { "type": "string", "maxLength": 140 },
+        "description": { "type": "string", "maxLength": 400 },
+        "sourceUrl": { "type": "string", "maxLength": 500, "pattern": "^https?://[^\\s]+$" },
+        "sourceTitle": { "type": "string", "maxLength": 140 },
+        "sourceDomain": { "type": "string", "maxLength": 100 },
+        "isPublic": { "type": "boolean" },
+        "createdAt": { "type": "string", "maxLength": 35 }
+      },
+      "required": [
+        "promiseId", "ownerId", "authorName", "eventDate", "stage", "title", "description",
+        "sourceUrl", "sourceTitle", "sourceDomain", "isPublic", "createdAt"
       ]
     }
   },
   "firestore": {
-    "/promises/{promiseId}": {
-      "schema": "Promise",
-      "description": "Public civic promises made by cities, mayors, presidents, governors, legislatures, and agencies."
-    },
-    "/verifications/{verificationId}": {
-      "schema": "Verification",
-      "description": "Community source-backed verifications confirming whether a promise goal was completed."
-    },
-    "/endorsements/{endorsementId}": {
-      "schema": "Endorsement",
-      "description": "Publicly countable non-PII user endorsements with deterministic ID promiseId_uid; users may only create or delete their own endorsement."
-    }
+    "/promises/{promiseId}": { "schema": "Promise", "description": "Public civic promises." },
+    "/verifications/{verificationId}": { "schema": "Verification", "description": "Community source-backed status verifications." },
+    "/endorsements/{endorsementId}": { "schema": "Endorsement", "description": "Per-user bookmark/endorsement records." },
+    "/story_actors/{actorId}": { "schema": "StoryActor", "description": "People and organizations involved behind each promise." },
+    "/story_events/{eventId}": { "schema": "StoryEvent", "description": "Chronological timeline milestones behind each promise." }
   }
 }

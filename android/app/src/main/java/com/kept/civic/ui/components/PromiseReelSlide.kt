@@ -26,6 +26,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Shuffle
@@ -64,6 +65,7 @@ import com.kept.civic.ui.theme.pillTint
 fun PromiseReelSlide(
     promise: CivicPromise,
     verifications: List<SourceVerification>,
+    actorCount: Int,
     displayEndorseCount: Int,
     index: Int,
     total: Int,
@@ -73,7 +75,8 @@ fun PromiseReelSlide(
     topInsetPadding: PaddingValues,
     bottomInsetPadding: PaddingValues,
     onEndorse: () -> Unit,
-    onOpenSources: (startInVerifyMode: Boolean) -> Unit,
+    onOpenStoryDetails: (startInVerifyMode: Boolean) -> Unit,
+    onOpenOfficialProfile: () -> Unit,
     onShare: () -> Unit,
     onShuffle: () -> Unit,
     onDelete: () -> Unit,
@@ -111,7 +114,7 @@ fun PromiseReelSlide(
             modifier = Modifier.fillMaxSize(),
         )
 
-        // Smooth modern cinema scrim: open upper half, crisp deep anchor below
+        // Smooth modern cinema scrim
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -146,7 +149,7 @@ fun PromiseReelSlide(
                         .animateContentSize(),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    // Status Pill + Category + Counter
+                    // Status Pill + Involved Count + Counter
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -179,11 +182,11 @@ fun PromiseReelSlide(
                         Surface(
                             shape = RoundedCornerShape(999.dp),
                             color = KeptColors.GlassLight,
-                            modifier = Modifier.clickable { onOpenSources(false) },
+                            modifier = Modifier.clickable { onOpenStoryDetails(false) },
                         ) {
                             Text(
-                                text = "$totalSources ${if (totalSources == 1) "source" else "sources"}",
-                                fontSize = 12.sp,
+                                text = "$actorCount involved · $totalSources ${if (totalSources == 1) "source" else "sources"}",
+                                fontSize = 11.sp,
                                 fontWeight = FontWeight.Medium,
                                 color = KeptColors.InkPrimary,
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
@@ -198,15 +201,28 @@ fun PromiseReelSlide(
                         )
                     }
 
-                    // Official & Location Metadata
-                    Text(
-                        text = "${promise.officialName}  ·  ${promise.location}  ·  ${promise.officialRole.label}",
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = KeptColors.InkSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    // Clickable Official & Location Metadata
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.clickable(onClick = onOpenOfficialProfile),
+                    ) {
+                        Text(
+                            text = promise.officialName,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = KeptColors.InkPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = "  ·  ${promise.location}",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = KeptColors.InkSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
 
                     // Hero Promise Headline
                     Text(
@@ -227,7 +243,7 @@ fun PromiseReelSlide(
 
                     // Concise target & category footer
                     Text(
-                        text = "${promise.category.label}  ·  Target ${promise.targetDate}  ·  Posted by ${promise.authorName}",
+                        text = "${promise.category.label}  ·  Target ${promise.targetDate}  ·  By ${promise.authorName}",
                         fontSize = 12.sp,
                         color = KeptColors.InkMuted,
                         maxLines = 1,
@@ -250,14 +266,14 @@ fun PromiseReelSlide(
                         border = BorderStroke(1.dp, KeptColors.Hairline),
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 13.dp, vertical = 11.dp),
+                            modifier = Modifier.padding(horizontal = 13.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(32.dp)
-                                    .clip(RoundedCornerShape(10.dp))
+                                    .size(30.dp)
+                                    .clip(RoundedCornerShape(9.dp))
                                     .background(KeptColors.GlassLight),
                                 contentAlignment = Alignment.Center,
                             ) {
@@ -265,7 +281,7 @@ fun PromiseReelSlide(
                                     imageVector = Icons.Outlined.Language,
                                     contentDescription = null,
                                     tint = KeptColors.Accent,
-                                    modifier = Modifier.size(17.dp),
+                                    modifier = Modifier.size(16.dp),
                                 )
                             }
                             Column(
@@ -282,7 +298,7 @@ fun PromiseReelSlide(
                                 )
                                 Text(
                                     text = activeSourceTitle,
-                                    fontSize = 13.sp,
+                                    fontSize = 12.sp,
                                     fontWeight = FontWeight.Medium,
                                     color = KeptColors.InkPrimary,
                                     maxLines = 1,
@@ -293,12 +309,12 @@ fun PromiseReelSlide(
                                 imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
                                 contentDescription = "Open source",
                                 tint = KeptColors.InkSecondary,
-                                modifier = Modifier.size(16.dp),
+                                modifier = Modifier.size(15.dp),
                             )
                         }
                     }
 
-                    // Clean Action Row: Confirm Status + Owner Delete
+                    // Primary Action Row: Behind the Promise + Verify + Owner Delete
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -308,7 +324,7 @@ fun PromiseReelSlide(
                             modifier = Modifier
                                 .weight(1f)
                                 .height(44.dp)
-                                .clickable { onOpenSources(true) },
+                                .clickable { onOpenStoryDetails(false) },
                             shape = RoundedCornerShape(14.dp),
                             color = KeptColors.InkPrimary,
                         ) {
@@ -318,14 +334,14 @@ fun PromiseReelSlide(
                                 horizontalArrangement = Arrangement.Center,
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.Verified,
+                                    imageVector = Icons.Outlined.Groups,
                                     contentDescription = null,
                                     tint = KeptColors.Canvas,
-                                    modifier = Modifier.size(17.dp),
+                                    modifier = Modifier.size(18.dp),
                                 )
                                 Spacer(modifier = Modifier.width(7.dp))
                                 Text(
-                                    text = "Confirm with source",
+                                    text = "Behind the Promise",
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = KeptColors.Canvas,
@@ -415,10 +431,10 @@ fun PromiseReelSlide(
                     )
                     ModernRailAction(
                         icon = Icons.Rounded.Verified,
-                        label = totalSources.toString(),
+                        label = "Verify",
                         bg = Color(0x8A12141A),
                         tint = KeptColors.Accent,
-                        onClick = { onOpenSources(false) },
+                        onClick = { onOpenStoryDetails(true) },
                     )
                     ModernRailAction(
                         icon = Icons.Outlined.Share,

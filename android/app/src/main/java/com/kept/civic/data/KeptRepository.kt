@@ -7,12 +7,16 @@ import com.google.firebase.auth.auth
 import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.firestore
 import com.kept.civic.BuildConfig
+import com.kept.civic.model.ActorRoleType
 import com.kept.civic.model.BackdropKey
 import com.kept.civic.model.CivicPromise
 import com.kept.civic.model.OfficialRole
 import com.kept.civic.model.PolicyCategory
 import com.kept.civic.model.PromiseStatus
 import com.kept.civic.model.SourceVerification
+import com.kept.civic.model.StoryActor
+import com.kept.civic.model.StoryEvent
+import com.kept.civic.model.TimelineStage
 import com.kept.civic.model.publicAuthorName
 import kotlinx.coroutines.tasks.await
 import java.time.Instant
@@ -114,6 +118,61 @@ class KeptRepository {
             }
     }
 
+    fun observePublicStoryActors(
+        onUpdate: (List<StoryActor>) -> Unit,
+    ): ListenerRegistration {
+        return db.collection("story_actors")
+            .whereEqualTo("isPublic", true)
+            .addSnapshotListener { snap, err ->
+                if (err != null) return@addSnapshotListener
+                val list = snap?.documents.orEmpty().map { doc ->
+                    StoryActor(
+                        id = doc.id,
+                        promiseId = doc.getString("promiseId").orEmpty(),
+                        ownerId = doc.getString("ownerId").orEmpty(),
+                        authorName = doc.getString("authorName") ?: "Civic Contributor",
+                        name = doc.getString("name").orEmpty(),
+                        roleType = ActorRoleType.fromValue(doc.getString("roleType")),
+                        roleSummary = doc.getString("roleSummary").orEmpty(),
+                        sourceUrl = doc.getString("sourceUrl").orEmpty(),
+                        sourceTitle = doc.getString("sourceTitle").orEmpty(),
+                        sourceDomain = doc.getString("sourceDomain").orEmpty(),
+                        isPublic = doc.getBoolean("isPublic") ?: true,
+                        createdAt = doc.getString("createdAt").orEmpty(),
+                    )
+                }
+                onUpdate(list)
+            }
+    }
+
+    fun observePublicStoryEvents(
+        onUpdate: (List<StoryEvent>) -> Unit,
+    ): ListenerRegistration {
+        return db.collection("story_events")
+            .whereEqualTo("isPublic", true)
+            .addSnapshotListener { snap, err ->
+                if (err != null) return@addSnapshotListener
+                val list = snap?.documents.orEmpty().map { doc ->
+                    StoryEvent(
+                        id = doc.id,
+                        promiseId = doc.getString("promiseId").orEmpty(),
+                        ownerId = doc.getString("ownerId").orEmpty(),
+                        authorName = doc.getString("authorName") ?: "Civic Contributor",
+                        eventDate = doc.getString("eventDate").orEmpty(),
+                        stage = TimelineStage.fromValue(doc.getString("stage")),
+                        title = doc.getString("title").orEmpty(),
+                        description = doc.getString("description").orEmpty(),
+                        sourceUrl = doc.getString("sourceUrl").orEmpty(),
+                        sourceTitle = doc.getString("sourceTitle").orEmpty(),
+                        sourceDomain = doc.getString("sourceDomain").orEmpty(),
+                        isPublic = doc.getBoolean("isPublic") ?: true,
+                        createdAt = doc.getString("createdAt").orEmpty(),
+                    )
+                }
+                onUpdate(list)
+            }
+    }
+
     suspend fun createPromise(
         user: FirebaseUser,
         officialName: String,
@@ -130,9 +189,10 @@ class KeptRepository {
         backdropKey: BackdropKey,
     ): String {
         val now = nowIsoMillis()
+        val author = publicAuthorName(user.displayName)
         val payload = hashMapOf(
             "ownerId" to user.uid,
-            "authorName" to publicAuthorName(user.displayName),
+            "authorName" to author,
             "officialName" to officialName,
             "officialRole" to officialRole.value,
             "location" to location,
@@ -151,6 +211,31 @@ class KeptRepository {
             "updatedAt" to now,
         )
         val ref = db.collection("promises").add(payload).await()
+
+        // Automatically seed the Promisor and initial timeline event for "Behind the Promise"
+        runCatching {
+            createStoryActor(
+                user = user,
+                promiseId = ref.id,
+                name = officialName,
+                roleType = ActorRoleType.PROMISOR,
+                roleSummary = "Made the original public promise ($location).",
+                sourceUrl = sourceUrl,
+                sourceTitle = sourceTitle,
+                sourceDomain = sourceDomain,
+            )
+            createStoryEvent(
+                user = user,
+                promiseId = ref.id,
+                eventDate = now.take(10),
+                stage = TimelineStage.ANNOUNCED,
+                title = "Original promise announced",
+                description = title.take(380),
+                sourceUrl = sourceUrl,
+                sourceTitle = sourceTitle,
+                sourceDomain = sourceDomain,
+            )
+        }
         return ref.id
     }
 
@@ -178,12 +263,74 @@ class KeptRepository {
         db.collection("verifications").add(payload).await()
     }
 
+    suspend fun createStoryActor(
+        user: FirebaseUser,
+        promiseId: String,
+        name: String,
+        roleType: ActorRoleType,
+        roleSummary: String,
+        sourceUrl: String,
+        sourceTitle: String,
+        sourceDomain: String,
+    ) {
+        val payload = hashMapOf(
+            "promiseId" to promiseId,
+            "ownerId" to user.uid,
+            "authorName" to publicAuthorName(user.displayName),
+            "name" to name,
+            "roleType" to roleType.value,
+            "roleSummary" to roleSummary,
+            "sourceUrl" to sourceUrl,
+            "sourceTitle" to sourceTitle,
+            "sourceDomain" to sourceDomain,
+            "isPublic" to true,
+            "createdAt" to nowIsoMillis(),
+        )
+        db.collection("story_actors").add(payload).await()
+    }
+
+    suspend fun createStoryEvent(
+        user: FirebaseUser,
+        promiseId: String,
+        eventDate: String,
+        stage: TimelineStage,
+        title: String,
+        description: String,
+        sourceUrl: String,
+        sourceTitle: String,
+        sourceDomain: String,
+    ) {
+        val payload = hashMapOf(
+            "promiseId" to promiseId,
+            "ownerId" to user.uid,
+            "authorName" to publicAuthorName(user.displayName),
+            "eventDate" to eventDate,
+            "stage" to stage.value,
+            "title" to title,
+            "description" to description,
+            "sourceUrl" to sourceUrl,
+            "sourceTitle" to sourceTitle,
+            "sourceDomain" to sourceDomain,
+            "isPublic" to true,
+            "createdAt" to nowIsoMillis(),
+        )
+        db.collection("story_events").add(payload).await()
+    }
+
     suspend fun deletePromise(promiseId: String) {
         db.collection("promises").document(promiseId).delete().await()
     }
 
     suspend fun deleteVerification(verificationId: String) {
         db.collection("verifications").document(verificationId).delete().await()
+    }
+
+    suspend fun deleteStoryActor(actorId: String) {
+        db.collection("story_actors").document(actorId).delete().await()
+    }
+
+    suspend fun deleteStoryEvent(eventId: String) {
+        db.collection("story_events").document(eventId).delete().await()
     }
 
     suspend fun toggleEndorsement(

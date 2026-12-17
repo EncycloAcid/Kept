@@ -1,60 +1,35 @@
 rules_version = '2';
 
-// Assumed Data Model (Android-only direct Firestore app):
+// Assumed Data Model (Kept Android App — Behind the Promise):
 // - Collection promises/{promiseId}:
-//   ownerId: string (required, immutable, 1..128, == request.auth.uid on create)
-//   authorName: string (required, immutable, 1..80)
-//   officialName: string (required, 2..100)
-//   officialRole: string (required, enum: city|mayor|president|governor|legislature|agency)
-//   location: string (required, 2..80)
-//   category: string (required, enum: transit|housing|climate|economy|education|infrastructure|healthcare|safety)
-//   title: string (required, 10..160)
-//   details: string (required, 15..600)
-//   targetDate: string (required, 4..32)
-//   status: string (required, enum: kept|in_progress|broken|pending)
-//   sourceUrl: string (required, valid http/https URL with host boundary, matching sourceDomain, 10..500)
-//   sourceTitle: string (required, 3..140)
-//   sourceDomain: string (required, normalized domain matching sourceUrl host, 4..100)
-//   backdropKey: string (required, enum: city-hall|capitol|transit|neighborhood)
-//   endorseCount: int (required, == 0 on create, immutable on update)
-//   isPublic: bool (required, == true on create, immutable)
-//   createdAt: string (required, immutable, UTC ISO 8601)
-//   updatedAt: string (required, UTC ISO 8601)
-//
+//   ownerId, authorName, officialName, officialRole, location, category, title, details,
+//   targetDate, status, sourceUrl, sourceTitle, sourceDomain, backdropKey, endorseCount,
+//   isPublic, createdAt, updatedAt
 // - Collection verifications/{verificationId}:
-//   promiseId: string (required, immutable, 1..128, existing promise doc ID)
-//   ownerId: string (required, immutable, 1..128, == request.auth.uid on create)
-//   authorName: string (required, immutable, 1..80)
-//   verdict: string (required, enum: kept|in_progress|broken|pending)
-//   sourceUrl: string (required, valid http/https URL matching sourceDomain, 10..500)
-//   sourceTitle: string (required, 3..140)
-//   sourceDomain: string (required, normalized domain matching sourceUrl host, 4..100)
-//   note: string (required, 10..500)
-//   isPublic: bool (required, == true on create, immutable)
-//   createdAt: string (required, immutable, UTC ISO 8601)
-//
+//   promiseId, ownerId, authorName, verdict, sourceUrl, sourceTitle, sourceDomain, note,
+//   isPublic, createdAt
 // - Collection endorsements/{endorsementId} (ID: {promiseId}_{ownerId}):
-//   promiseId: string (required, existing promise doc ID)
-//   ownerId: string (required, == request.auth.uid on create)
-//   isPublic: bool (required, == true on create; no PII)
-//   createdAt: string (required, UTC ISO 8601)
+//   promiseId, ownerId, isPublic, createdAt
+// - Collection story_actors/{actorId}:
+//   promiseId, ownerId, authorName, name, roleType (promisor|decision_maker|implementer|funder|affected_party|oversight),
+//   roleSummary, sourceUrl, sourceTitle, sourceDomain, isPublic, createdAt
+// - Collection story_events/{eventId}:
+//   promiseId, ownerId, authorName, eventDate, stage (announced|funding|vote|implementation|oversight|outcome),
+//   title, description, sourceUrl, sourceTitle, sourceDomain, isPublic, createdAt
 //
 // Access Matrix:
-// - promises:
-//   get, list: public when resource.data.isPublic == true (matches whereEqualTo("isPublic", true))
-//   create: authenticated user with ownerId == request.auth.uid, endorseCount == 0, isPublic == true, strict schema
-//   update: owner only; ownerId, authorName, endorseCount, isPublic, createdAt immutable
-//   delete: owner only
-// - verifications:
-//   get, list: public when resource.data.isPublic == true (matches whereEqualTo("isPublic", true))
-//   create: authenticated user with ownerId == request.auth.uid, isPublic == true, parent promise must exist, strict schema
-//   update: owner only; promiseId, ownerId, authorName, isPublic, createdAt immutable
+// - promises, verifications, story_actors, story_events:
+//   get, list: public when resource.data.isPublic == true (no PII; matches whereEqualTo("isPublic", true))
+//   create: authenticated user with ownerId == request.auth.uid, isPublic == true, strict schema & URL/domain checks,
+//           and parent promise must exist and be public (for child collections)
+//   update: owner only with immutable ownership/FK/timestamp fields locked
 //   delete: owner only
 // - endorsements:
-//   get, list: public when resource.data.isPublic == true (no PII; matches whereEqualTo("isPublic", true))
-//   create: authenticated user with endorsementId == promiseId + '_' + request.auth.uid, ownerId == request.auth.uid, isPublic == true, parent promise must exist, strict schema
+//   get, list: public when resource.data.isPublic == true (no PII)
+//   create: authenticated user with endorsementId == promiseId + '_' + request.auth.uid, ownerId == request.auth.uid,
+//           isPublic == true, parent promise public, strict schema
 //   update: denied (immutable toggle)
-//   delete: owner only (resource.data.ownerId == request.auth.uid)
+//   delete: owner only
 
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -108,6 +83,16 @@ service cloud.firestore {
 
     function isValidBackdrop(backdrop) {
       return backdrop is string && backdrop in ['city-hall', 'capitol', 'transit', 'neighborhood'];
+    }
+
+    function isValidActorRoleType(roleType) {
+      return roleType is string
+        && roleType in ['promisor', 'decision_maker', 'implementer', 'funder', 'affected_party', 'oversight'];
+    }
+
+    function isValidTimelineStage(stage) {
+      return stage is string
+        && stage in ['announced', 'funding', 'vote', 'implementation', 'oversight', 'outcome'];
     }
 
     function isValidIsoTimestamp(ts) {
@@ -186,6 +171,55 @@ service cloud.firestore {
         && isValidIsoTimestamp(data.createdAt);
     }
 
+    function isValidStoryActor(data) {
+      return data.keys().hasAll([
+          'promiseId', 'ownerId', 'authorName', 'name', 'roleType', 'roleSummary',
+          'sourceUrl', 'sourceTitle', 'sourceDomain', 'isPublic', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'promiseId', 'ownerId', 'authorName', 'name', 'roleType', 'roleSummary',
+          'sourceUrl', 'sourceTitle', 'sourceDomain', 'isPublic', 'createdAt'
+        ])
+        && data.promiseId is string && data.promiseId.size() >= 1 && data.promiseId.size() <= 128
+        && data.promiseId.matches("^[a-zA-Z0-9_-]+$")
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 100
+        && isValidActorRoleType(data.roleType)
+        && data.roleSummary is string && data.roleSummary.size() >= 5 && data.roleSummary.size() <= 240
+        && isValidUrl(data.sourceUrl)
+        && data.sourceTitle is string && data.sourceTitle.size() >= 3 && data.sourceTitle.size() <= 140
+        && isValidDomain(data.sourceDomain)
+        && sourceMatchesDomain(data.sourceUrl, data.sourceDomain)
+        && data.isPublic is bool
+        && isValidIsoTimestamp(data.createdAt);
+    }
+
+    function isValidStoryEvent(data) {
+      return data.keys().hasAll([
+          'promiseId', 'ownerId', 'authorName', 'eventDate', 'stage', 'title', 'description',
+          'sourceUrl', 'sourceTitle', 'sourceDomain', 'isPublic', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'promiseId', 'ownerId', 'authorName', 'eventDate', 'stage', 'title', 'description',
+          'sourceUrl', 'sourceTitle', 'sourceDomain', 'isPublic', 'createdAt'
+        ])
+        && data.promiseId is string && data.promiseId.size() >= 1 && data.promiseId.size() <= 128
+        && data.promiseId.matches("^[a-zA-Z0-9_-]+$")
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80
+        && data.eventDate is string && data.eventDate.size() >= 4 && data.eventDate.size() <= 32
+        && isValidTimelineStage(data.stage)
+        && data.title is string && data.title.size() >= 5 && data.title.size() <= 140
+        && data.description is string && data.description.size() >= 10 && data.description.size() <= 400
+        && isValidUrl(data.sourceUrl)
+        && data.sourceTitle is string && data.sourceTitle.size() >= 3 && data.sourceTitle.size() <= 140
+        && isValidDomain(data.sourceDomain)
+        && sourceMatchesDomain(data.sourceUrl, data.sourceDomain)
+        && data.isPublic is bool
+        && isValidIsoTimestamp(data.createdAt);
+    }
+
     match /promises/{promiseId} {
       allow get, list: if resource.data.isPublic == true;
       allow create: if isAuthenticated()
@@ -221,6 +255,32 @@ service cloud.firestore {
         && endorsementId == request.resource.data.promiseId + '_' + request.auth.uid
         && isPublicPromise(request.resource.data.promiseId);
       allow update: if false;
+      allow delete: if isOwner(resource.data.ownerId);
+    }
+
+    match /story_actors/{actorId} {
+      allow get, list: if resource.data.isPublic == true;
+      allow create: if isAuthenticated()
+        && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.isPublic == true
+        && isValidStoryActor(request.resource.data)
+        && isPublicPromise(request.resource.data.promiseId);
+      allow update: if isOwner(resource.data.ownerId)
+        && isValidStoryActor(request.resource.data)
+        && areImmutableFieldsUnchanged(['promiseId', 'ownerId', 'authorName', 'isPublic', 'createdAt']);
+      allow delete: if isOwner(resource.data.ownerId);
+    }
+
+    match /story_events/{eventId} {
+      allow get, list: if resource.data.isPublic == true;
+      allow create: if isAuthenticated()
+        && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.isPublic == true
+        && isValidStoryEvent(request.resource.data)
+        && isPublicPromise(request.resource.data.promiseId);
+      allow update: if isOwner(resource.data.ownerId)
+        && isValidStoryEvent(request.resource.data)
+        && areImmutableFieldsUnchanged(['promiseId', 'ownerId', 'authorName', 'isPublic', 'createdAt']);
       allow delete: if isOwner(resource.data.ownerId);
     }
 

@@ -37,11 +37,11 @@ import androidx.compose.material.icons.automirrored.rounded.Login
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Explore
+import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.Explore
-import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -77,9 +77,10 @@ import com.kept.civic.model.RoleFilter
 import com.kept.civic.model.StatusFilter
 import com.kept.civic.model.publicAuthorName
 import com.kept.civic.ui.KeptViewModel
+import com.kept.civic.ui.components.ActorProfileSheet
 import com.kept.civic.ui.components.PostPromiseBottomSheet
 import com.kept.civic.ui.components.PromiseReelSlide
-import com.kept.civic.ui.components.SourcesBottomSheet
+import com.kept.civic.ui.components.StoryDetailsSheet
 import com.kept.civic.ui.theme.KeptColors
 import com.kept.civic.ui.theme.KeptTheme
 
@@ -108,8 +109,9 @@ private fun KeptAndroidApp(
     val snackbarHostState = remember { SnackbarHostState() }
 
     var showStatusBar by remember { mutableStateOf(false) }
-    var drawerPromiseId by remember { mutableStateOf<String?>(null) }
-    var drawerVerifyMode by remember { mutableStateOf(false) }
+    var storyPromiseId by remember { mutableStateOf<String?>(null) }
+    var storyVerifyMode by remember { mutableStateOf(false) }
+    var profileActorName by remember { mutableStateOf<String?>(null) }
     var postSheetOpen by remember { mutableStateOf(false) }
 
     LaunchedEffect(state.snackbarMessage) {
@@ -127,8 +129,15 @@ private fun KeptAndroidApp(
         }
     }
 
+    LaunchedEffect(state.jumpTargetPromiseId) {
+        val targetId = state.jumpTargetPromiseId ?: return@LaunchedEffect
+        storyPromiseId = targetId
+        storyVerifyMode = false
+        vm.clearJumpTarget()
+    }
+
     val activePromise = feed.getOrNull(pagerState.currentPage)
-    val drawerPromise = drawerPromiseId?.let { id -> state.allPromises.firstOrNull { it.id == id } }
+    val storyPromise = storyPromiseId?.let { id -> state.allPromises.firstOrNull { it.id == id } }
 
     Scaffold(
         containerColor = KeptColors.Canvas,
@@ -222,10 +231,12 @@ private fun KeptAndroidApp(
                     ) { page ->
                         val item = feed[page]
                         val vers = state.verificationsByPromise[item.id].orEmpty()
+                        val actors = state.actorsForPromise(item.id)
                         val liveExtraEndorsements = state.liveEndorsementsCountByPromise[item.id] ?: 0
                         PromiseReelSlide(
                             promise = item,
                             verifications = vers,
+                            actorCount = actors.size,
                             displayEndorseCount = item.endorseCount + liveExtraEndorsements,
                             index = page,
                             total = feed.size,
@@ -235,9 +246,12 @@ private fun KeptAndroidApp(
                             topInsetPadding = PaddingValues(top = if (showStatusBar) 144.dp else 108.dp),
                             bottomInsetPadding = PaddingValues(bottom = 86.dp),
                             onEndorse = { vm.toggleEndorse(activity, item.id) },
-                            onOpenSources = { verifyMode ->
-                                drawerPromiseId = item.id
-                                drawerVerifyMode = verifyMode
+                            onOpenStoryDetails = { verifyMode ->
+                                storyPromiseId = item.id
+                                storyVerifyMode = verifyMode
+                            },
+                            onOpenOfficialProfile = {
+                                profileActorName = item.officialName
                             },
                             onShare = {
                                 val latestSource = vers.firstOrNull()?.sourceUrl ?: item.sourceUrl
@@ -301,7 +315,6 @@ private fun KeptAndroidApp(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        // Status filter toggle
                         Surface(
                             modifier = Modifier
                                 .size(36.dp)
@@ -334,7 +347,6 @@ private fun KeptAndroidApp(
                             }
                         }
 
-                        // Account pill
                         val signedInUser = state.user
                         Surface(
                             shape = RoundedCornerShape(999.dp),
@@ -380,7 +392,7 @@ private fun KeptAndroidApp(
                     }
                 }
 
-                // Clean Minimal Office Tab Strip (underline style)
+                // Underline Office Tab Strip
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -417,7 +429,6 @@ private fun KeptAndroidApp(
                     }
                 }
 
-                // Expandable Clean Status Filter Row
                 AnimatedVisibility(visible = showStatusBar) {
                     Row(
                         modifier = Modifier
@@ -476,14 +487,14 @@ private fun KeptAndroidApp(
                         onClick = { vm.setRoleFilter(RoleFilter.ALL) },
                     )
                     ModernDockItem(
-                        icon = Icons.Rounded.Verified,
-                        label = "Verify",
+                        icon = Icons.Outlined.Groups,
+                        label = "Story",
                         active = false,
                         enabled = activePromise != null,
                         onClick = {
                             activePromise?.let {
-                                drawerPromiseId = it.id
-                                drawerVerifyMode = true
+                                storyPromiseId = it.id
+                                storyVerifyMode = false
                             }
                         },
                     )
@@ -525,18 +536,24 @@ private fun KeptAndroidApp(
         }
     }
 
-    // Bottom Sheets
-    if (drawerPromise != null) {
-        SourcesBottomSheet(
-            promise = drawerPromise,
-            verifications = state.verificationsByPromise[drawerPromise.id].orEmpty(),
-            initialShowForm = drawerVerifyMode,
+    // Behind the Promise (Story Details) Sheet
+    if (storyPromise != null) {
+        StoryDetailsSheet(
+            promise = storyPromise,
+            effectiveStatus = state.effectiveStatusFor(storyPromise),
+            actors = state.actorsForPromise(storyPromise.id),
+            events = state.eventsForPromise(storyPromise.id),
+            verifications = state.verificationsByPromise[storyPromise.id].orEmpty(),
+            initialShowVerifyForm = storyVerifyMode,
             currentUserId = state.user?.uid,
-            onDismiss = { drawerPromiseId = null },
+            onDismiss = { storyPromiseId = null },
+            onOpenActorProfile = { actorName ->
+                profileActorName = actorName
+            },
             onSubmitVerification = { verdict, url, title, domain, note ->
                 vm.submitVerification(
                     activity = activity,
-                    promiseId = drawerPromise.id,
+                    promiseId = storyPromise.id,
                     verdict = verdict,
                     sourceUrl = url,
                     sourceTitle = title,
@@ -544,10 +561,51 @@ private fun KeptAndroidApp(
                     note = note,
                 )
             },
+            onAddActor = { name, role, summary, url, title, domain ->
+                vm.addStoryActor(
+                    activity = activity,
+                    promiseId = storyPromise.id,
+                    name = name,
+                    roleType = role,
+                    roleSummary = summary,
+                    sourceUrl = url,
+                    sourceTitle = title,
+                    sourceDomain = domain,
+                )
+            },
+            onAddEvent = { date, stage, title, desc, url, srcTitle, domain ->
+                vm.addStoryEvent(
+                    activity = activity,
+                    promiseId = storyPromise.id,
+                    eventDate = date,
+                    stage = stage,
+                    title = title,
+                    description = desc,
+                    sourceUrl = url,
+                    sourceTitle = srcTitle,
+                    sourceDomain = domain,
+                )
+            },
             onDeleteVerification = { verId -> vm.deleteVerification(verId) },
+            onDeleteActor = { actorId -> vm.deleteStoryActor(actorId) },
+            onDeleteEvent = { eventId -> vm.deleteStoryEvent(eventId) },
         )
     }
 
+    // Clickable Person / Organization Profile Sheet
+    profileActorName?.let { actorName ->
+        ActorProfileSheet(
+            actorName = actorName,
+            involvements = state.involvementsForActorName(actorName),
+            onDismiss = { profileActorName = null },
+            onSelectStory = { targetPromiseId ->
+                profileActorName = null
+                vm.jumpToPromise(targetPromiseId)
+            },
+        )
+    }
+
+    // Log New Promise Sheet
     if (postSheetOpen) {
         PostPromiseBottomSheet(
             isSignedIn = state.user != null,

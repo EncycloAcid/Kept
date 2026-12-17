@@ -55,6 +55,38 @@ enum class PromiseStatus(
     }
 }
 
+enum class ActorRoleType(
+    val value: String,
+    val label: String,
+    val description: String,
+) {
+    PROMISOR("promisor", "Promisor", "Made the original promise"),
+    DECISION_MAKER("decision_maker", "Decision-maker", "Approved or rejected key actions"),
+    IMPLEMENTER("implementer", "Implementer", "Responsible for carrying it out"),
+    FUNDER("funder", "Funder", "Provided or authorized funding"),
+    AFFECTED_PARTY("affected_party", "Affected party", "Community or group impacted"),
+    OVERSIGHT("oversight", "Oversight", "Auditor, investigator, or watchdog");
+
+    companion object {
+        fun fromValue(v: String?): ActorRoleType =
+            entries.firstOrNull { it.value == v } ?: IMPLEMENTER
+    }
+}
+
+enum class TimelineStage(val value: String, val label: String) {
+    ANNOUNCED("announced", "Original promise"),
+    FUNDING("funding", "Funding evidence"),
+    VOTE("vote", "Legislative action"),
+    IMPLEMENTATION("implementation", "Progress evidence"),
+    OVERSIGHT("oversight", "Oversight review"),
+    OUTCOME("outcome", "Completion evidence");
+
+    companion object {
+        fun fromValue(v: String?): TimelineStage =
+            entries.firstOrNull { it.value == v } ?: IMPLEMENTATION
+    }
+}
+
 enum class BackdropKey(val value: String, val label: String, @DrawableRes val drawableRes: Int) {
     CITY_HALL("city-hall", "City Hall", R.drawable.backdrop_city_hall),
     CAPITOL("capitol", "Capitol", R.drawable.backdrop_capitol),
@@ -121,12 +153,51 @@ data class SourceVerification(
     val createdAt: String,
 )
 
+data class StoryActor(
+    val id: String,
+    val promiseId: String,
+    val ownerId: String,
+    val authorName: String,
+    val name: String,
+    val roleType: ActorRoleType,
+    val roleSummary: String,
+    val sourceUrl: String,
+    val sourceTitle: String,
+    val sourceDomain: String,
+    val isPublic: Boolean,
+    val createdAt: String,
+    val isSeedFallback: Boolean = false,
+)
+
+data class StoryEvent(
+    val id: String,
+    val promiseId: String,
+    val ownerId: String,
+    val authorName: String,
+    val eventDate: String,
+    val stage: TimelineStage,
+    val title: String,
+    val description: String,
+    val sourceUrl: String,
+    val sourceTitle: String,
+    val sourceDomain: String,
+    val isPublic: Boolean,
+    val createdAt: String,
+    val isSeedFallback: Boolean = false,
+)
+
+data class ActorInvolvement(
+    val actor: StoryActor,
+    val promise: CivicPromise,
+    val effectiveStatus: PromiseStatus,
+)
+
 sealed interface UrlValidation {
     data class Valid(val url: String, val domain: String) : UrlValidation
     data class Invalid(val error: String) : UrlValidation
 }
 
-private val URL_RULE_REGEX = Regex("^https?://[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}[^ ]*$")
+private val URL_RULE_REGEX = Regex("^https?://[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}(:[0-9]{1,5})?([/?#][^\\s]*)?$")
 private val DOMAIN_RULE_REGEX = Regex("^[a-z0-9.-]+\\.[a-z]{2,}$")
 
 fun validateSourceUrl(raw: String): UrlValidation {
