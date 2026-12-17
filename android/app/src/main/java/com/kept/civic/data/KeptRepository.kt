@@ -4,9 +4,12 @@ import com.google.firebase.Firebase
 import com.google.firebase.app
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.auth
+import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.firestore
+import com.google.firebase.storage.FirebaseStorage
+import com.google.firebase.storage.StorageMetadata
 import com.kept.civic.BuildConfig
 import com.kept.civic.model.ActorRoleType
 import com.kept.civic.model.BackdropKey
@@ -40,6 +43,9 @@ data class PromiseEndorsement(
 class KeptRepository {
     val auth = Firebase.auth
     private val db = Firebase.firestore(Firebase.app, BuildConfig.FIRESTORE_DATABASE_ID)
+
+    // Lazy so the app still starts if Cloud Storage isn't set up yet; only photo uploads need it.
+    private val storage by lazy { FirebaseStorage.getInstance() }
 
     private fun nowIsoMillis(): String = Instant.now().truncatedTo(ChronoUnit.MILLIS).toString()
 
@@ -75,6 +81,7 @@ class KeptRepository {
                         isPublic = doc.getBoolean("isPublic") ?: true,
                         createdAt = doc.getString("createdAt").orEmpty(),
                         updatedAt = doc.getString("updatedAt").orEmpty(),
+                        imageUrl = doc.getString("imageUrl").orEmpty(),
                     )
                 }
                 onUpdate(docs)
@@ -263,10 +270,11 @@ class KeptRepository {
         sourceTitle: String,
         sourceDomain: String,
         backdropKey: BackdropKey,
+        imageUrl: String = "",
     ): String {
         val now = nowIsoMillis()
         val author = publicAuthorName(user.displayName)
-        val payload = hashMapOf(
+        val payload = hashMapOf<String, Any>(
             "ownerId" to user.uid,
             "authorName" to author,
             "officialName" to officialName,
@@ -286,6 +294,7 @@ class KeptRepository {
             "createdAt" to now,
             "updatedAt" to now,
         )
+        if (imageUrl.isNotBlank()) payload["imageUrl"] = imageUrl
         val ref = db.collection("promises").add(payload).await()
 
         runCatching {
@@ -500,6 +509,8 @@ class KeptRepository {
     // delete other people's items only inside a write that also deletes their own promise, so
     // nobody can quietly remove evidence from a promise that stays up.
     suspend fun deletePromise(promiseId: String) {
+        val photoUrl = db.collection("promises").document(promiseId)
+            .get(Source.SERVER).await().getString("imageUrl").orEmpty()
         val attached = PROMISE_CHILD_COLLECTIONS.flatMap { name ->
             db.collection(name)
                 .whereEqualTo("promiseId", promiseId)
@@ -518,6 +529,31 @@ class KeptRepository {
         attached.forEach { batch.delete(it) }
         batch.delete(db.collection("promises").document(promiseId))
         batch.commit().await()
+        deleteUploadedPhoto(photoUrl)
+    }
+
+    /** Uploads a prepared JPEG for [user] and returns its public download URL. */
+    suspend fun uploadPromisePhoto(user: FirebaseUser, jpeg: ByteArray): String {
+        val name = java.util.UUID.randomUUID().toString().replace("-", "") + ".jpg"
+        val ref = storage.reference.child("promise_photos/${user.uid}/$name")
+        val metadata = StorageMetadata.Builder().setContentType("image/jpeg").build()
+        ref.putBytes(jpeg, metadata).await()
+        return ref.downloadUrl.await().toString()
+    }
+
+    /** Sets or clears (blank [imageUrl]) the photo on a promise the user owns. */
+    suspend fun setPromisePhoto(promiseId: String, imageUrl: String, previousUrl: String) {
+        val value: Any = if (imageUrl.isBlank()) FieldValue.delete() else imageUrl
+        db.collection("promises").document(promiseId)
+            .update(mapOf("imageUrl" to value, "updatedAt" to nowIsoMillis()))
+            .await()
+        if (previousUrl != imageUrl) deleteUploadedPhoto(previousUrl)
+    }
+
+    /** Best effort: removes a photo this app uploaded. Pasted web links are left alone. */
+    suspend fun deleteUploadedPhoto(url: String) {
+        if (!url.startsWith(STORAGE_URL_PREFIX)) return
+        runCatching { storage.getReferenceFromUrl(url).delete().await() }
     }
 
     suspend fun deleteVerification(verificationId: String) {
@@ -635,3 +671,4 @@ private val PROMISE_CHILD_COLLECTIONS = listOf(
 
 // Firestore allows at most 500 writes in one batch.
 private const val MAX_BATCH_WRITES = 500
+private const val STORAGE_URL_PREFIX = "https://firebasestorage.googleapis.com/"

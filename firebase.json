@@ -4,5 +4,8 @@
       "database": "kept-db",
       "rules": "firestore.rules"
     }
-  ]
+  ],
+  "storage": {
+    "rules": "storage.rules"
+  }
 }

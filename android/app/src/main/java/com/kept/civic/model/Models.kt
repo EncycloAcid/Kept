@@ -150,6 +150,8 @@ data class CivicPromise(
     val isPublic: Boolean,
     val createdAt: String,
     val updatedAt: String,
+    /** Photo shown with the post: a Firebase Storage download URL or a pasted https link. Empty = use [backdropKey]. */
+    val imageUrl: String = "",
 )
 
 data class SourceVerification(
@@ -440,6 +442,29 @@ fun validateSourceUrl(raw: String): UrlValidation {
     } catch (_: Exception) {
         UrlValidation.Invalid("Enter a valid source URL starting with https://.")
     }
+}
+
+/** A photo the user chose for a post: one picked on the phone (uploaded on save) or a pasted web link. */
+sealed interface PhotoChoice {
+    data class Device(val uri: android.net.Uri) : PhotoChoice
+    data class Link(val url: String) : PhotoChoice
+}
+
+/** Image links must be https so they load under the app's no-cleartext policy. */
+fun validateImageUrl(raw: String): UrlValidation {
+    val checked = validateSourceUrl(raw)
+    if (checked is UrlValidation.Valid && !checked.url.startsWith("https://")) {
+        return UrlValidation.Invalid("Use an https:// image link.")
+    }
+    return checked
+}
+
+/** Built-in background used when a post has no photo, picked from what the promise is about. */
+fun defaultBackdropFor(role: OfficialRole, category: PolicyCategory): BackdropKey = when {
+    category == PolicyCategory.TRANSIT -> BackdropKey.TRANSIT
+    category == PolicyCategory.HOUSING -> BackdropKey.NEIGHBORHOOD
+    role == OfficialRole.PRESIDENT || role == OfficialRole.GOVERNOR || role == OfficialRole.LEGISLATURE -> BackdropKey.CAPITOL
+    else -> BackdropKey.CITY_HALL
 }
 
 private val SHORT_DATE_FORMAT =

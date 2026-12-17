@@ -19,6 +19,7 @@
         "sourceTitle": { "type": "string", "maxLength": 140 },
         "sourceDomain": { "type": "string", "maxLength": 100 },
         "backdropKey": { "type": "string", "pattern": "^(city-hall|capitol|transit|neighborhood)$" },
+        "imageUrl": { "type": "string", "maxLength": 500, "pattern": "^https://[^\\s]+$", "description": "Optional photo for the post (uploaded photo's download URL or a pasted link)." },
         "endorseCount": { "type": "integer" },
         "isPublic": { "type": "boolean" },
         "createdAt": { "type": "string", "maxLength": 35 },

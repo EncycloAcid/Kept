@@ -8,50 +8,64 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kept.civic.model.PromiseStatus
 
+/**
+ * Kept design tokens: one dark neutral canvas, one accent, four status colors.
+ * Keep new UI on these tokens instead of one-off hex values.
+ */
 object KeptColors {
-    val Canvas = Color(0xFF0A0B0E)
-    val Surface = Color(0xFF12141A)
-    val SurfaceElevated = Color(0xFF1A1D25)
-    val InputFill = Color(0xFF161920)
+    val Canvas = Color(0xFF0B0C0F)
+    val Surface = Color(0xFF15171B)
+    val SurfaceElevated = Color(0xFF1D2025)
+    val InputFill = Color(0xFF1A1D22)
 
-    val GlassLight = Color(0x1AFFFFFF)
-    val GlassMedium = Color(0x26FFFFFF)
-    val GlassDark = Color(0xA60E1015)
+    val GlassLight = Color(0x1FFFFFFF)
+    val GlassMedium = Color(0x2EFFFFFF)
+    val GlassDark = Color(0x8C0B0C0F)
 
-    val InkPrimary = Color(0xFFFAFAFC)
-    val InkSecondary = Color(0xFFB4B9C5)
-    val InkMuted = Color(0xFF7B8291)
+    val InkPrimary = Color(0xFFF4F5F7)
+    val InkSecondary = Color(0xFFA8AEB9)
+    val InkMuted = Color(0xFF6F7682)
 
-    val Hairline = Color(0x18FFFFFF)
-    val HairlineStrong = Color(0x30FFFFFF)
+    val Hairline = Color(0x14FFFFFF)
+    val HairlineStrong = Color(0x29FFFFFF)
 
-    // Primary modern civic accent (crisp emerald)
-    val Accent = Color(0xFF10B981)
-    val AccentSoft = Color(0x2410B981)
-    val AccentInk = Color(0xFF032219)
+    val Accent = Color(0xFF3DD68C)
+    val AccentSoft = Color(0x1F3DD68C)
+    val AccentInk = Color(0xFF04210F)
 
-    // Semantic status colors
-    val KeptDot = Color(0xFF10B981)
-    val KeptTint = Color(0x2E10B981)
-    val KeptText = Color(0xFFA7F3D0)
+    val KeptDot = Color(0xFF3DD68C)
+    val KeptTint = Color(0x263DD68C)
+    val KeptText = Color(0xFFB4F2D2)
 
-    val ProgressDot = Color(0xFFF59E0B)
-    val ProgressTint = Color(0x2EF59E0B)
-    val ProgressText = Color(0xFFFDE68A)
+    val ProgressDot = Color(0xFFF5B84A)
+    val ProgressTint = Color(0x26F5B84A)
+    val ProgressText = Color(0xFFFBE2B0)
 
-    val BrokenDot = Color(0xFFEF4444)
-    val BrokenTint = Color(0x2EEF4444)
-    val BrokenText = Color(0xFFFECACA)
+    val BrokenDot = Color(0xFFF2706B)
+    val BrokenTint = Color(0x26F2706B)
+    val BrokenText = Color(0xFFFAC9C6)
 
-    val PendingDot = Color(0xFF94A3B8)
-    val PendingTint = Color(0x2E94A3B8)
-    val PendingText = Color(0xFFE2E8F0)
+    val PendingDot = Color(0xFF9AA4B5)
+    val PendingTint = Color(0x269AA4B5)
+    val PendingText = Color(0xFFDDE2EA)
 
-    val ValidGreen = Color(0xFF34D399)
-    val ErrorRed = Color(0xFFF87171)
+    val ValidGreen = Color(0xFF3DD68C)
+    val ErrorRed = Color(0xFFF2706B)
+}
+
+/** Spacing scale. */
+object KeptSpace {
+    val xs = 4.dp
+    val s = 8.dp
+    val m = 12.dp
+    val l = 16.dp
+    val xl = 24.dp
+    val xxl = 32.dp
+    val screen = 20.dp
 }
 
 fun PromiseStatus.dotColor(): Color = when (this) {
@@ -86,49 +100,30 @@ private val KeptDarkScheme = darkColorScheme(
     onSurface = KeptColors.InkPrimary,
     surfaceVariant = KeptColors.SurfaceElevated,
     onSurfaceVariant = KeptColors.InkSecondary,
-    outline = KeptColors.Hairline,
+    surfaceContainer = KeptColors.Surface,
+    surfaceContainerHigh = KeptColors.SurfaceElevated,
+    surfaceContainerHighest = KeptColors.SurfaceElevated,
+    surfaceContainerLow = KeptColors.Surface,
+    outline = KeptColors.HairlineStrong,
+    outlineVariant = KeptColors.Hairline,
+    error = KeptColors.ErrorRed,
 )
 
+private val Sans = FontFamily.SansSerif
+
 private val KeptTypography = Typography(
-    displaySmall = TextStyle(
-        fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.Bold,
-        fontSize = 27.sp,
-        lineHeight = 32.sp,
-        letterSpacing = (-0.7).sp,
-    ),
-    headlineSmall = TextStyle(
-        fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.Bold,
-        fontSize = 22.sp,
-        lineHeight = 27.sp,
-        letterSpacing = (-0.5).sp,
-    ),
-    titleMedium = TextStyle(
-        fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 15.sp,
-        lineHeight = 20.sp,
-        letterSpacing = (-0.1).sp,
-    ),
-    bodyMedium = TextStyle(
-        fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.Normal,
-        fontSize = 14.sp,
-        lineHeight = 21.sp,
-    ),
-    labelMedium = TextStyle(
-        fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.Medium,
-        fontSize = 12.sp,
-        letterSpacing = 0.1.sp,
-    ),
-    labelSmall = TextStyle(
-        fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 11.sp,
-        letterSpacing = 0.3.sp,
-    ),
+    displaySmall = TextStyle(fontFamily = Sans, fontWeight = FontWeight.Bold, fontSize = 30.sp, lineHeight = 35.sp, letterSpacing = (-0.8).sp),
+    headlineMedium = TextStyle(fontFamily = Sans, fontWeight = FontWeight.Bold, fontSize = 26.sp, lineHeight = 31.sp, letterSpacing = (-0.6).sp),
+    headlineSmall = TextStyle(fontFamily = Sans, fontWeight = FontWeight.Bold, fontSize = 22.sp, lineHeight = 27.sp, letterSpacing = (-0.4).sp),
+    titleLarge = TextStyle(fontFamily = Sans, fontWeight = FontWeight.SemiBold, fontSize = 18.sp, lineHeight = 24.sp, letterSpacing = (-0.2).sp),
+    titleMedium = TextStyle(fontFamily = Sans, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, lineHeight = 22.sp, letterSpacing = (-0.1).sp),
+    titleSmall = TextStyle(fontFamily = Sans, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, lineHeight = 20.sp),
+    bodyLarge = TextStyle(fontFamily = Sans, fontWeight = FontWeight.Normal, fontSize = 16.sp, lineHeight = 24.sp),
+    bodyMedium = TextStyle(fontFamily = Sans, fontWeight = FontWeight.Normal, fontSize = 14.sp, lineHeight = 21.sp),
+    bodySmall = TextStyle(fontFamily = Sans, fontWeight = FontWeight.Normal, fontSize = 13.sp, lineHeight = 18.sp),
+    labelLarge = TextStyle(fontFamily = Sans, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, lineHeight = 20.sp),
+    labelMedium = TextStyle(fontFamily = Sans, fontWeight = FontWeight.Medium, fontSize = 13.sp, lineHeight = 16.sp),
+    labelSmall = TextStyle(fontFamily = Sans, fontWeight = FontWeight.Medium, fontSize = 12.sp, lineHeight = 16.sp, letterSpacing = 0.1.sp),
 )
 
 @Composable

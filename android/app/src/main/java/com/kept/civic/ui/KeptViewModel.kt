@@ -9,6 +9,7 @@ import com.google.firebase.auth.OAuthProvider
 import com.google.firebase.firestore.ListenerRegistration
 import com.kept.civic.data.GeoDirectory
 import com.kept.civic.data.KeptRepository
+import com.kept.civic.data.PhotoPrep
 import com.kept.civic.data.PromiseEndorsement
 import com.kept.civic.data.SeedPoliticianCatalog
 import com.kept.civic.data.SeedStoryCatalog
@@ -26,6 +27,7 @@ import com.kept.civic.model.GeoStoryHit
 import com.kept.civic.model.GraphNodeKind
 import com.kept.civic.model.InvestigationType
 import com.kept.civic.model.OfficialRole
+import com.kept.civic.model.PhotoChoice
 import com.kept.civic.model.PolicyCategory
 import com.kept.civic.model.PoliticianBio
 import com.kept.civic.model.PoliticianRecord
@@ -41,6 +43,8 @@ import com.kept.civic.model.StoryEvent
 import com.kept.civic.model.StoryRecord
 import com.kept.civic.model.StoryRecordType
 import com.kept.civic.model.TimelineStage
+import com.kept.civic.model.UrlValidation
+import com.kept.civic.model.validateImageUrl
 import com.kept.civic.model.publicAuthorName
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -69,6 +73,7 @@ data class KeptUiState(
     val discoveryHighlight: DiscoveryHighlight? = null,
     val shuffleVersion: Int = 0,
     val snackbarMessage: String? = null,
+    val uploadingPhoto: Boolean = false,
 ) {
     val endorsedIds: Set<String>
         get() {
@@ -658,8 +663,10 @@ class KeptViewModel(
         sourceTitle: String,
         sourceDomain: String,
         backdropKey: BackdropKey,
+        photo: PhotoChoice? = null,
     ): Boolean {
         val activeUser = ensureSignedIn(activity) ?: return false
+        val imageUrl = resolvePhoto(activity, activeUser, photo) ?: return false
         return try {
             val newId = repo.createPromise(
                 user = activeUser,
@@ -675,6 +682,7 @@ class KeptViewModel(
                 sourceTitle = sourceTitle,
                 sourceDomain = sourceDomain,
                 backdropKey = backdropKey,
+                imageUrl = imageUrl,
             )
             _uiState.update { current ->
                 current.copy(
@@ -923,6 +931,64 @@ class KeptViewModel(
         } catch (err: Exception) {
             showMessage(err.localizedMessage ?: "Could not save profile record.")
             false
+        }
+    }
+
+    /**
+     * Turns the user's photo choice into the URL stored on the post: uploads a phone photo, checks
+     * a pasted link. Returns "" for no photo, or null (after telling the user why) if it failed.
+     */
+    private suspend fun resolvePhoto(activity: Activity, user: FirebaseUser, photo: PhotoChoice?): String? {
+        return when (photo) {
+            null -> ""
+            is PhotoChoice.Link -> when (val check = validateImageUrl(photo.url)) {
+                is UrlValidation.Valid -> check.url
+                is UrlValidation.Invalid -> {
+                    showMessage(check.error)
+                    null
+                }
+            }
+            is PhotoChoice.Device -> try {
+                _uiState.update { it.copy(uploadingPhoto = true) }
+                val jpeg = PhotoPrep.toJpeg(activity.contentResolver, photo.uri)
+                repo.uploadPromisePhoto(user, jpeg)
+            } catch (err: Exception) {
+                showMessage(photoUploadError(err))
+                null
+            } finally {
+                _uiState.update { it.copy(uploadingPhoto = false) }
+            }
+        }
+    }
+
+    private fun photoUploadError(err: Exception): String {
+        val raw = err.localizedMessage.orEmpty()
+        return when {
+            err is IllegalArgumentException && raw.isNotBlank() -> raw
+            raw.contains("bucket", ignoreCase = true) || raw.contains("not found", ignoreCase = true) ->
+                "Photo uploads aren't switched on for this app yet. Paste an image link instead."
+            raw.contains("permission", ignoreCase = true) || raw.contains("unauthorized", ignoreCase = true) ->
+                "Photo upload was refused. Paste an image link instead."
+            else -> "Couldn't upload the photo. Check your connection or paste an image link."
+        }
+    }
+
+    /** Sets, replaces or (with null) removes the photo on a post the user owns. */
+    fun setPromisePhoto(activity: Activity, promise: CivicPromise, photo: PhotoChoice?) {
+        viewModelScope.launch {
+            val activeUser = ensureSignedIn(activity) ?: return@launch
+            if (activeUser.uid != promise.ownerId) {
+                showMessage("Only the person who posted this can change its photo.")
+                return@launch
+            }
+            val imageUrl = resolvePhoto(activity, activeUser, photo) ?: return@launch
+            try {
+                repo.setPromisePhoto(promise.id, imageUrl, previousUrl = promise.imageUrl)
+                showMessage(if (imageUrl.isBlank()) "Photo removed" else "Photo updated")
+            } catch (err: Exception) {
+                repo.deleteUploadedPhoto(if (imageUrl != promise.imageUrl) imageUrl else "")
+                showMessage(err.localizedMessage ?: "Could not update the photo.")
+            }
         }
     }
 
