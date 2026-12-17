@@ -1,0 +1,174 @@
+package com.kept.civic.model
+
+import androidx.annotation.DrawableRes
+import com.kept.civic.R
+import java.net.URI
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+enum class OfficialRole(val value: String, val label: String, val pluralLabel: String) {
+    MAYOR("mayor", "Mayor", "Mayors"),
+    CITY("city", "City", "Cities"),
+    PRESIDENT("president", "President", "Presidents"),
+    GOVERNOR("governor", "Governor", "Governors"),
+    LEGISLATURE("legislature", "Legislature", "Legislature"),
+    AGENCY("agency", "Agency", "Agencies");
+
+    companion object {
+        fun fromValue(v: String?): OfficialRole =
+            entries.firstOrNull { it.value == v } ?: CITY
+    }
+}
+
+enum class PolicyCategory(val value: String, val label: String) {
+    TRANSIT("transit", "Transit"),
+    HOUSING("housing", "Housing"),
+    CLIMATE("climate", "Climate"),
+    ECONOMY("economy", "Economy"),
+    EDUCATION("education", "Education"),
+    INFRASTRUCTURE("infrastructure", "Infrastructure"),
+    HEALTHCARE("healthcare", "Healthcare"),
+    SAFETY("safety", "Safety");
+
+    companion object {
+        fun fromValue(v: String?): PolicyCategory =
+            entries.firstOrNull { it.value == v } ?: INFRASTRUCTURE
+    }
+}
+
+enum class PromiseStatus(
+    val value: String,
+    val label: String,
+    val shortLabel: String,
+    val description: String,
+) {
+    KEPT("kept", "Kept", "KEPT", "Goal completed and confirmed by source"),
+    IN_PROGRESS("in_progress", "In Progress", "IN PROGRESS", "Active work or partial delivery"),
+    BROKEN("broken", "Broken", "BROKEN", "Missed target, abandoned, or reversed"),
+    PENDING("pending", "Pending", "PENDING", "Announced promise awaiting outcome");
+
+    companion object {
+        fun fromValue(v: String?): PromiseStatus =
+            entries.firstOrNull { it.value == v } ?: PENDING
+    }
+}
+
+enum class BackdropKey(val value: String, val label: String, @DrawableRes val drawableRes: Int) {
+    CITY_HALL("city-hall", "City Hall", R.drawable.backdrop_city_hall),
+    CAPITOL("capitol", "Capitol", R.drawable.backdrop_capitol),
+    TRANSIT("transit", "Transit", R.drawable.backdrop_transit),
+    NEIGHBORHOOD("neighborhood", "Neighborhood", R.drawable.backdrop_neighborhood);
+
+    companion object {
+        fun fromValue(v: String?): BackdropKey =
+            entries.firstOrNull { it.value == v } ?: CITY_HALL
+    }
+}
+
+enum class RoleFilter(val key: String, val label: String) {
+    ALL("all", "For You"),
+    MAYOR("mayor", "Mayors"),
+    CITY("city", "Cities"),
+    PRESIDENT("president", "Presidents"),
+    GOVERNOR("governor", "Governors"),
+    LEGISLATURE("legislature", "Legislature"),
+    SAVED("saved", "Saved"),
+}
+
+enum class StatusFilter(val key: String, val label: String) {
+    ALL("all", "All"),
+    KEPT("kept", "Kept"),
+    IN_PROGRESS("in_progress", "In Progress"),
+    BROKEN("broken", "Broken"),
+    PENDING("pending", "Pending"),
+}
+
+data class CivicPromise(
+    val id: String,
+    val ownerId: String,
+    val authorName: String,
+    val officialName: String,
+    val officialRole: OfficialRole,
+    val location: String,
+    val category: PolicyCategory,
+    val title: String,
+    val details: String,
+    val targetDate: String,
+    val status: PromiseStatus,
+    val sourceUrl: String,
+    val sourceTitle: String,
+    val sourceDomain: String,
+    val backdropKey: BackdropKey,
+    val endorseCount: Int,
+    val isPublic: Boolean,
+    val createdAt: String,
+    val updatedAt: String,
+)
+
+data class SourceVerification(
+    val id: String,
+    val promiseId: String,
+    val ownerId: String,
+    val authorName: String,
+    val verdict: PromiseStatus,
+    val sourceUrl: String,
+    val sourceTitle: String,
+    val sourceDomain: String,
+    val note: String,
+    val isPublic: Boolean,
+    val createdAt: String,
+)
+
+sealed interface UrlValidation {
+    data class Valid(val url: String, val domain: String) : UrlValidation
+    data class Invalid(val error: String) : UrlValidation
+}
+
+private val URL_RULE_REGEX = Regex("^https?://[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}[^ ]*$")
+private val DOMAIN_RULE_REGEX = Regex("^[a-z0-9.-]+\\.[a-z]{2,}$")
+
+fun validateSourceUrl(raw: String): UrlValidation {
+    val trimmed = raw.trim()
+    if (trimmed.isEmpty()) {
+        return UrlValidation.Invalid("A verifiable source URL is required.")
+    }
+    if (trimmed.length < 10 || trimmed.length > 500) {
+        return UrlValidation.Invalid("Source URL must be between 10 and 500 characters.")
+    }
+    if (trimmed.any { it.isWhitespace() }) {
+        return UrlValidation.Invalid("Source URL cannot contain spaces.")
+    }
+    if (!URL_RULE_REGEX.matches(trimmed)) {
+        return UrlValidation.Invalid("Source URL must start with https:// or http:// and include a valid domain.")
+    }
+    return try {
+        val uri = URI(trimmed)
+        val rawHost = (uri.host ?: "").lowercase(Locale.US)
+        val domain = rawHost.removePrefix("www.")
+        if (domain.length < 4 || domain.length > 100 || !DOMAIN_RULE_REGEX.matches(domain)) {
+            UrlValidation.Invalid("Enter a complete public web address (e.g., https://boston.gov/...).")
+        } else {
+            UrlValidation.Valid(url = trimmed, domain = domain)
+        }
+    } catch (_: Exception) {
+        UrlValidation.Invalid("Enter a valid source URL starting with https://.")
+    }
+}
+
+private val SHORT_DATE_FORMAT =
+    DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.US).withZone(ZoneId.systemDefault())
+
+fun formatShortDate(iso: String): String {
+    return try {
+        SHORT_DATE_FORMAT.format(Instant.parse(iso))
+    } catch (_: Exception) {
+        iso.take(10)
+    }
+}
+
+fun publicAuthorName(displayName: String?): String {
+    val clean = displayName?.trim().orEmpty()
+    return if (clean.isEmpty()) "Civic Contributor" else clean.take(80)
+}

@@ -1,0 +1,39 @@
+{
+  "project_info": {
+    "project_number": "1002673700437",
+    "project_id": "xerotic-yen-bm2sj",
+    "storage_bucket": "xerotic-yen-bm2sj.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1002673700437:android:e76863c8e9f152e6dc1edc",
+        "android_client_info": {
+          "package_name": "com.kept.civic"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "1002673700437-ff6l3durn8kted5cmgh4c8k0doblbcn3.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBBCJ-7WKmJXFJrQ8nEER23kV5g-MMbB6k"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "1002673700437-ff6l3durn8kted5cmgh4c8k0doblbcn3.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

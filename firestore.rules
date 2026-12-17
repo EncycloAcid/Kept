@@ -1,0 +1,198 @@
+rules_version = '2';
+
+// Assumed Data Model:
+// - Collection promises/{promiseId}:
+//   ownerId: string (required, immutable, 1..128, == request.auth.uid on client create)
+//   authorName: string (required, immutable, 1..80)
+//   officialName: string (required, 2..100)
+//   officialRole: string (required, enum: city|mayor|president|governor|legislature|agency)
+//   location: string (required, 2..80)
+//   category: string (required, enum: transit|housing|climate|economy|education|infrastructure|healthcare|safety)
+//   title: string (required, 10..160)
+//   details: string (required, 15..600)
+//   targetDate: string (required, 4..32)
+//   status: string (required, enum: kept|in_progress|broken|pending)
+//   sourceUrl: string (required, valid http/https URL, 10..500)
+//   sourceTitle: string (required, 3..140)
+//   sourceDomain: string (required, normalized domain, 4..100)
+//   backdropKey: string (required, enum: city-hall|capitol|transit|neighborhood)
+//   endorseCount: int (required, == 0 on create, immutable on client update; server-maintained via Admin SDK)
+//   isPublic: bool (required, == true on create, immutable)
+//   createdAt: string (required, immutable, ISO 8601, 10..40)
+//   updatedAt: string (required, ISO 8601, 10..40)
+//
+// - Collection verifications/{verificationId}:
+//   promiseId: string (required, immutable, 1..128, existing promise doc ID)
+//   ownerId: string (required, immutable, 1..128, == request.auth.uid on create)
+//   authorName: string (required, immutable, 1..80)
+//   verdict: string (required, enum: kept|in_progress|broken|pending)
+//   sourceUrl: string (required, valid http/https URL, 10..500)
+//   sourceTitle: string (required, 3..140)
+//   sourceDomain: string (required, normalized domain, 4..100)
+//   note: string (required, 10..500)
+//   isPublic: bool (required, == true on create, immutable)
+//   createdAt: string (required, immutable, ISO 8601, 10..40)
+//
+// - Collection endorsements/{endorsementId}:
+//   promiseId: string (required, server-owned)
+//   ownerId: string (required, server-owned)
+//   createdAt: string (required, server-owned)
+//
+// Access Matrix:
+// - promises:
+//   get, list: public when resource.data.isPublic == true (matches client where('isPublic', '==', true))
+//   create: authenticated user with ownerId == request.auth.uid, endorseCount == 0, isPublic == true, strict schema
+//   update: owner only (ownerId == request.auth.uid); ownerId, authorName, endorseCount, isPublic, createdAt immutable
+//   delete: owner only (ownerId == request.auth.uid)
+// - verifications:
+//   get, list: public when resource.data.isPublic == true (matches client where('isPublic', '==', true))
+//   create: authenticated user with ownerId == request.auth.uid, isPublic == true, parent promise must exist, strict schema
+//   update: owner only (ownerId == request.auth.uid); promiseId, ownerId, authorName, isPublic, createdAt immutable
+//   delete: owner only (ownerId == request.auth.uid)
+// - endorsements:
+//   get, list: owner only (isAuthenticated() && resource.data.ownerId == request.auth.uid)
+//   create, update, delete: denied to clients (managed atomically by backend via Admin SDK after verifyIdToken)
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isValidUrl(url) {
+      return url is string
+        && url.size() >= 10
+        && url.size() <= 500
+        && (url.matches("^https://[a-zA-Z0-9.-]+[.][a-zA-Z]{2,}[^ ]*$")
+            || url.matches("^http://[a-zA-Z0-9.-]+[.][a-zA-Z]{2,}[^ ]*$"));
+    }
+
+    function isValidDomain(domain) {
+      return domain is string
+        && domain.size() >= 4
+        && domain.size() <= 100
+        && domain.matches("^[a-z0-9.-]+[.][a-z]{2,}$");
+    }
+
+    function isValidStatus(status) {
+      return status is string && status in ['kept', 'in_progress', 'broken', 'pending'];
+    }
+
+    function isValidRole(role) {
+      return role is string && role in ['city', 'mayor', 'president', 'governor', 'legislature', 'agency'];
+    }
+
+    function isValidCategory(category) {
+      return category is string
+        && category in ['transit', 'housing', 'climate', 'economy', 'education', 'infrastructure', 'healthcare', 'safety'];
+    }
+
+    function isValidBackdrop(backdrop) {
+      return backdrop is string && backdrop in ['city-hall', 'capitol', 'transit', 'neighborhood'];
+    }
+
+    function isValidIsoTimestamp(ts) {
+      return ts is string && ts.size() >= 10 && ts.size() <= 40;
+    }
+
+    function isValidPromise(data) {
+      return data.keys().hasAll([
+          'ownerId', 'authorName', 'officialName', 'officialRole', 'location',
+          'category', 'title', 'details', 'targetDate', 'status',
+          'sourceUrl', 'sourceTitle', 'sourceDomain', 'backdropKey',
+          'endorseCount', 'isPublic', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'authorName', 'officialName', 'officialRole', 'location',
+          'category', 'title', 'details', 'targetDate', 'status',
+          'sourceUrl', 'sourceTitle', 'sourceDomain', 'backdropKey',
+          'endorseCount', 'isPublic', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80
+        && data.officialName is string && data.officialName.size() >= 2 && data.officialName.size() <= 100
+        && isValidRole(data.officialRole)
+        && data.location is string && data.location.size() >= 2 && data.location.size() <= 80
+        && isValidCategory(data.category)
+        && data.title is string && data.title.size() >= 10 && data.title.size() <= 160
+        && data.details is string && data.details.size() >= 15 && data.details.size() <= 600
+        && data.targetDate is string && data.targetDate.size() >= 4 && data.targetDate.size() <= 32
+        && isValidStatus(data.status)
+        && isValidUrl(data.sourceUrl)
+        && data.sourceTitle is string && data.sourceTitle.size() >= 3 && data.sourceTitle.size() <= 140
+        && isValidDomain(data.sourceDomain)
+        && isValidBackdrop(data.backdropKey)
+        && data.endorseCount is int && data.endorseCount >= 0
+        && data.isPublic is bool
+        && isValidIsoTimestamp(data.createdAt)
+        && isValidIsoTimestamp(data.updatedAt);
+    }
+
+    function isValidVerification(data) {
+      return data.keys().hasAll([
+          'promiseId', 'ownerId', 'authorName', 'verdict',
+          'sourceUrl', 'sourceTitle', 'sourceDomain', 'note',
+          'isPublic', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'promiseId', 'ownerId', 'authorName', 'verdict',
+          'sourceUrl', 'sourceTitle', 'sourceDomain', 'note',
+          'isPublic', 'createdAt'
+        ])
+        && data.promiseId is string && data.promiseId.size() >= 1 && data.promiseId.size() <= 128
+        && data.promiseId.matches("^[a-zA-Z0-9_-]+$")
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80
+        && isValidStatus(data.verdict)
+        && isValidUrl(data.sourceUrl)
+        && data.sourceTitle is string && data.sourceTitle.size() >= 3 && data.sourceTitle.size() <= 140
+        && isValidDomain(data.sourceDomain)
+        && data.note is string && data.note.size() >= 10 && data.note.size() <= 500
+        && data.isPublic is bool
+        && isValidIsoTimestamp(data.createdAt);
+    }
+
+    match /promises/{promiseId} {
+      allow get, list: if resource.data.isPublic == true;
+      allow create: if isAuthenticated()
+        && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.isPublic == true
+        && request.resource.data.endorseCount == 0
+        && isValidPromise(request.resource.data);
+      allow update: if isOwner(resource.data.ownerId)
+        && isValidPromise(request.resource.data)
+        && areImmutableFieldsUnchanged(['ownerId', 'authorName', 'endorseCount', 'isPublic', 'createdAt']);
+      allow delete: if isOwner(resource.data.ownerId);
+    }
+
+    match /verifications/{verificationId} {
+      allow get, list: if resource.data.isPublic == true;
+      allow create: if isAuthenticated()
+        && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.isPublic == true
+        && isValidVerification(request.resource.data)
+        && exists(/databases/$(database)/documents/promises/$(request.resource.data.promiseId));
+      allow update: if isOwner(resource.data.ownerId)
+        && isValidVerification(request.resource.data)
+        && areImmutableFieldsUnchanged(['promiseId', 'ownerId', 'authorName', 'isPublic', 'createdAt']);
+      allow delete: if isOwner(resource.data.ownerId);
+    }
+
+    match /endorsements/{endorsementId} {
+      allow get, list: if isAuthenticated() && resource.data.ownerId == request.auth.uid;
+      allow create, update, delete: if false;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

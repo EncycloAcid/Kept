@@ -1,0 +1,26 @@
+{
+  "name": "Kept — Civic Promises",
+  "short_name": "Kept",
+  "description": "Swipe through promises made by cities, mayors, presidents, and governors—every goal completion requires a verifiable source.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0d0e10",
+  "theme_color": "#0d0e10",
+  "categories": ["news", "government", "social"],
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

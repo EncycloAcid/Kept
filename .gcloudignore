@@ -1,0 +1,11 @@
+.git/
+.gitignore
+.env
+.env.*
+android/
+node_modules/.cache/
+.cache/
+*.log
+*.apk
+.DS_Store
+README.md
