@@ -536,19 +536,24 @@ private fun KeptAndroidApp(
         }
     }
 
-    // Behind the Promise (Story Details) Sheet
+    // Behind the Promise (Interactive Political Investigation) Sheet
     if (storyPromise != null) {
         StoryDetailsSheet(
             promise = storyPromise,
             effectiveStatus = state.effectiveStatusFor(storyPromise),
             actors = state.actorsForPromise(storyPromise.id),
             events = state.eventsForPromise(storyPromise.id),
+            records = state.recordsForPromise(storyPromise.id),
             verifications = state.verificationsByPromise[storyPromise.id].orEmpty(),
+            relatedStories = state.relatedStoriesFor(storyPromise),
             initialShowVerifyForm = storyVerifyMode,
             currentUserId = state.user?.uid,
             onDismiss = { storyPromiseId = null },
             onOpenActorProfile = { actorName ->
                 profileActorName = actorName
+            },
+            onOpenRelatedStory = { targetPromiseId ->
+                vm.jumpToPromise(targetPromiseId)
             },
             onSubmitVerification = { verdict, url, title, domain, note ->
                 vm.submitVerification(
@@ -586,18 +591,38 @@ private fun KeptAndroidApp(
                     sourceDomain = domain,
                 )
             },
+            onAddRecord = { type, title, sub, summary, alloc, spent, url, srcTitle, domain ->
+                vm.addStoryRecord(
+                    activity = activity,
+                    promiseId = storyPromise.id,
+                    recordType = type,
+                    title = title,
+                    subtitle = sub,
+                    summary = summary,
+                    allocatedUsd = alloc,
+                    spentUsd = spent,
+                    sourceUrl = url,
+                    sourceTitle = srcTitle,
+                    sourceDomain = domain,
+                )
+            },
             onDeleteVerification = { verId -> vm.deleteVerification(verId) },
             onDeleteActor = { actorId -> vm.deleteStoryActor(actorId) },
             onDeleteEvent = { eventId -> vm.deleteStoryEvent(eventId) },
+            onDeleteRecord = { recId -> vm.deleteStoryRecord(recId) },
         )
     }
 
-    // Clickable Person / Organization Profile Sheet
+    // Clickable Person / Organization Profile & Political Relationship Map Sheet
     profileActorName?.let { actorName ->
         ActorProfileSheet(
             actorName = actorName,
             involvements = state.involvementsForActorName(actorName),
+            relationshipEdges = state.relationshipEdgesForActor(actorName),
             onDismiss = { profileActorName = null },
+            onExploreActor = { nextActorName ->
+                profileActorName = nextActorName
+            },
             onSelectStory = { targetPromiseId ->
                 profileActorName = null
                 vm.jumpToPromise(targetPromiseId)

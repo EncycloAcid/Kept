@@ -42,6 +42,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kept.civic.model.ActorInvolvement
+import com.kept.civic.model.RelationshipEdge
 import com.kept.civic.ui.theme.KeptColors
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -49,7 +50,9 @@ import com.kept.civic.ui.theme.KeptColors
 fun ActorProfileSheet(
     actorName: String,
     involvements: List<ActorInvolvement>,
+    relationshipEdges: List<RelationshipEdge>,
     onDismiss: () -> Unit,
+    onExploreActor: (nextActorName: String) -> Unit,
     onSelectStory: (promiseId: String) -> Unit,
 ) {
     val context = LocalContext.current
@@ -101,7 +104,7 @@ fun ActorProfileSheet(
                     }
                     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Text(
-                            text = "Person / Organization Profile",
+                            text = "Profile & Relationship Map",
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = KeptColors.Accent,
@@ -147,7 +150,7 @@ fun ActorProfileSheet(
                         color = KeptColors.GlassLight,
                     ) {
                         Text(
-                            text = "${involvements.size} Kept ${if (involvements.size == 1) "story" else "stories"}",
+                            text = "${involvements.size} Kept ${if (involvements.size == 1) "story" else "stories"} · ${relationshipEdges.size} links",
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Medium,
                             color = KeptColors.InkPrimary,
@@ -155,6 +158,22 @@ fun ActorProfileSheet(
                         )
                     }
                 }
+            }
+
+            // Interactive Political Relationship Map
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "Political relationship map",
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = KeptColors.InkPrimary,
+                )
+                PoliticalRelationshipMap(
+                    centerName = actorName,
+                    edges = relationshipEdges,
+                    onExploreActor = onExploreActor,
+                    onOpenPromise = onSelectStory,
+                )
             }
 
             // Accountability note

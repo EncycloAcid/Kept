@@ -14,14 +14,19 @@ import com.kept.civic.model.ActorInvolvement
 import com.kept.civic.model.ActorRoleType
 import com.kept.civic.model.BackdropKey
 import com.kept.civic.model.CivicPromise
+import com.kept.civic.model.GraphNodeKind
 import com.kept.civic.model.OfficialRole
 import com.kept.civic.model.PolicyCategory
 import com.kept.civic.model.PromiseStatus
+import com.kept.civic.model.RelatedStoryLink
+import com.kept.civic.model.RelationshipEdge
 import com.kept.civic.model.RoleFilter
 import com.kept.civic.model.SourceVerification
 import com.kept.civic.model.StatusFilter
 import com.kept.civic.model.StoryActor
 import com.kept.civic.model.StoryEvent
+import com.kept.civic.model.StoryRecord
+import com.kept.civic.model.StoryRecordType
 import com.kept.civic.model.TimelineStage
 import com.kept.civic.model.publicAuthorName
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -41,6 +46,7 @@ data class KeptUiState(
     val endorsements: List<PromiseEndorsement> = emptyList(),
     val firestoreActors: List<StoryActor> = emptyList(),
     val firestoreEvents: List<StoryEvent> = emptyList(),
+    val firestoreRecords: List<StoryRecord> = emptyList(),
     val roleFilter: RoleFilter = RoleFilter.ALL,
     val statusFilter: StatusFilter = StatusFilter.ALL,
     val endorsingPromiseId: String? = null,
@@ -57,13 +63,11 @@ data class KeptUiState(
     val liveEndorsementsCountByPromise: Map<String, Int>
         get() = endorsements.groupingBy { it.promiseId }.eachCount()
 
-    /** All actors across all promises (curated seed baselines + live Firestore community records). */
     val allActors: List<StoryActor>
         get() {
             val activeIds = allPromises.map { it.id }.toSet()
             val seeded = SeedStoryCatalog.actors.filter { it.promiseId in activeIds }
             val combined = seeded + firestoreActors
-            // Ensure every promise always has at least its Promisor represented
             val promisesWithPromisor = combined
                 .filter { it.roleType == ActorRoleType.PROMISOR }
                 .map { it.promiseId }
@@ -102,11 +106,16 @@ data class KeptUiState(
         return (seeded + live).sortedBy { it.createdAt }
     }
 
+    fun recordsForPromise(promiseId: String): List<StoryRecord> {
+        val seeded = SeedStoryCatalog.records.filter { it.promiseId == promiseId }
+        val live = firestoreRecords.filter { it.promiseId == promiseId }
+        return (seeded + live).sortedByDescending { it.createdAt }
+    }
+
     fun effectiveStatusFor(promise: CivicPromise): PromiseStatus {
         return verificationsByPromise[promise.id]?.firstOrNull()?.verdict ?: promise.status
     }
 
-    /** Returns every Kept story in which a given person or organization appears. */
     fun involvementsForActorName(actorName: String): List<ActorInvolvement> {
         val target = actorName.trim().lowercase(Locale.US)
         val promisesById = allPromises.associateBy { it.id }
@@ -121,6 +130,101 @@ data class KeptUiState(
                 )
             }
             .distinctBy { "${it.promise.id}:${it.actor.roleType.value}" }
+    }
+
+    /**
+     * Builds the documented Political Relationship Map around a chosen person or organization,
+     * connecting them to co-involved officials, councils, departments, organizations, and
+     * promises/projects with cited sources.
+     */
+    fun relationshipEdgesForActor(actorName: String): List<RelationshipEdge> {
+        val normalizedCenter = actorName.trim().lowercase(Locale.US)
+        val involvements = involvementsForActorName(actorName)
+        if (involvements.isEmpty()) return emptyList()
+
+        val edges = mutableListOf<RelationshipEdge>()
+        val seenKeys = mutableSetOf<String>()
+
+        // 1. Connect to every Promise / Project this actor is involved in
+        for (inv in involvements) {
+            val promiseKey = "promise:${inv.promise.id}"
+            if (seenKeys.add(promiseKey)) {
+                edges += RelationshipEdge(
+                    id = promiseKey,
+                    targetName = inv.promise.title,
+                    targetKind = GraphNodeKind.PROMISE,
+                    relationshipLabel = inv.actor.roleType.label,
+                    documentedSummary = inv.actor.roleSummary,
+                    sourceUrl = inv.actor.sourceUrl,
+                    sourceDomain = inv.actor.sourceDomain,
+                    linkedPromiseId = inv.promise.id,
+                    linkedStatus = inv.effectiveStatus,
+                    actorRole = inv.actor.roleType,
+                )
+            }
+
+            // 2. Connect to every co-involved Person / Council / Department / Organization on the same story
+            val coActors = actorsForPromise(inv.promise.id)
+                .filter { it.name.trim().lowercase(Locale.US) != normalizedCenter }
+            for (co in coActors) {
+                val coKey = "actor:${co.name.trim().lowercase(Locale.US)}"
+                if (seenKeys.add(coKey)) {
+                    val kind = when (co.roleType) {
+                        ActorRoleType.PROMISOR -> GraphNodeKind.POLITICIAN
+                        ActorRoleType.DECISION_MAKER -> GraphNodeKind.COUNCIL
+                        ActorRoleType.IMPLEMENTER -> GraphNodeKind.DEPARTMENT
+                        ActorRoleType.FUNDER,
+                        ActorRoleType.AFFECTED_PARTY,
+                        ActorRoleType.OVERSIGHT,
+                        -> GraphNodeKind.ORGANIZATION
+                    }
+                    edges += RelationshipEdge(
+                        id = coKey,
+                        targetName = co.name,
+                        targetKind = kind,
+                        relationshipLabel = co.roleType.label,
+                        documentedSummary = "Co-involved on \"${inv.promise.title}\": ${co.roleSummary}",
+                        sourceUrl = co.sourceUrl,
+                        sourceDomain = co.sourceDomain,
+                        linkedPromiseId = inv.promise.id,
+                        linkedStatus = inv.effectiveStatus,
+                        actorRole = co.roleType,
+                    )
+                }
+            }
+        }
+        return edges
+    }
+
+    /** Finds related stories connected via shared actors, same policy category, or same location. */
+    fun relatedStoriesFor(promise: CivicPromise): List<RelatedStoryLink> {
+        val currentActorNames = actorsForPromise(promise.id)
+            .map { it.name.trim().lowercase(Locale.US) }
+            .toSet()
+
+        return allPromises
+            .filter { it.id != promise.id }
+            .mapNotNull { candidate ->
+                val candidateActors = actorsForPromise(candidate.id)
+                val sharedActor = candidateActors.firstOrNull {
+                    it.name.trim().lowercase(Locale.US) in currentActorNames
+                }
+                val reason = when {
+                    sharedActor != null -> "Shared stakeholder: ${sharedActor.name}"
+                    candidate.location.equals(promise.location, ignoreCase = true) ->
+                        "Same location: ${candidate.location}"
+                    candidate.category == promise.category ->
+                        "Same policy area: ${candidate.category.label}"
+                    else -> null
+                } ?: return@mapNotNull null
+
+                RelatedStoryLink(
+                    promise = candidate,
+                    effectiveStatus = effectiveStatusFor(candidate),
+                    connectionReason = reason,
+                )
+            }
+            .take(5)
     }
 
     val visibleFeed: List<CivicPromise>
@@ -163,6 +267,7 @@ class KeptViewModel(
     private var endorsementsListener: ListenerRegistration? = null
     private var actorsListener: ListenerRegistration? = null
     private var eventsListener: ListenerRegistration? = null
+    private var recordsListener: ListenerRegistration? = null
 
     private val authListener = FirebaseAuth.AuthStateListener { firebaseAuth ->
         val nextUser = firebaseAuth.currentUser
@@ -224,6 +329,10 @@ class KeptViewModel(
         eventsListener = repo.observePublicStoryEvents { list ->
             _uiState.update { it.copy(firestoreEvents = list) }
         }
+
+        recordsListener = repo.observePublicStoryRecords { list ->
+            _uiState.update { it.copy(firestoreRecords = list) }
+        }
     }
 
     override fun onCleared() {
@@ -233,6 +342,7 @@ class KeptViewModel(
         endorsementsListener?.remove()
         actorsListener?.remove()
         eventsListener?.remove()
+        recordsListener?.remove()
         super.onCleared()
     }
 
@@ -484,6 +594,42 @@ class KeptViewModel(
         }
     }
 
+    suspend fun addStoryRecord(
+        activity: Activity,
+        promiseId: String,
+        recordType: StoryRecordType,
+        title: String,
+        subtitle: String,
+        summary: String,
+        allocatedUsd: Long,
+        spentUsd: Long,
+        sourceUrl: String,
+        sourceTitle: String,
+        sourceDomain: String,
+    ): Boolean {
+        val activeUser = ensureSignedIn(activity) ?: return false
+        return try {
+            repo.createStoryRecord(
+                user = activeUser,
+                promiseId = promiseId,
+                recordType = recordType,
+                title = title,
+                subtitle = subtitle,
+                summary = summary,
+                allocatedUsd = allocatedUsd,
+                spentUsd = spentUsd,
+                sourceUrl = sourceUrl,
+                sourceTitle = sourceTitle,
+                sourceDomain = sourceDomain,
+            )
+            showMessage("Added ${recordType.label.lowercase()} record to story")
+            true
+        } catch (err: Exception) {
+            showMessage(err.localizedMessage ?: "Could not add story record.")
+            false
+        }
+    }
+
     fun deletePromise(promiseId: String) {
         viewModelScope.launch {
             try {
@@ -524,6 +670,17 @@ class KeptViewModel(
                 showMessage("Removed timeline event")
             } catch (err: Exception) {
                 showMessage(err.localizedMessage ?: "Could not remove timeline event.")
+            }
+        }
+    }
+
+    fun deleteStoryRecord(recordId: String) {
+        viewModelScope.launch {
+            try {
+                repo.deleteStoryRecord(recordId)
+                showMessage("Removed record from story")
+            } catch (err: Exception) {
+                showMessage(err.localizedMessage ?: "Could not remove record.")
             }
         }
     }

@@ -16,6 +16,8 @@ import com.kept.civic.model.PromiseStatus
 import com.kept.civic.model.SourceVerification
 import com.kept.civic.model.StoryActor
 import com.kept.civic.model.StoryEvent
+import com.kept.civic.model.StoryRecord
+import com.kept.civic.model.StoryRecordType
 import com.kept.civic.model.TimelineStage
 import com.kept.civic.model.publicAuthorName
 import kotlinx.coroutines.tasks.await
@@ -173,6 +175,36 @@ class KeptRepository {
             }
     }
 
+    fun observePublicStoryRecords(
+        onUpdate: (List<StoryRecord>) -> Unit,
+    ): ListenerRegistration {
+        return db.collection("story_records")
+            .whereEqualTo("isPublic", true)
+            .addSnapshotListener { snap, err ->
+                if (err != null) return@addSnapshotListener
+                val list = snap?.documents.orEmpty().map { doc ->
+                    StoryRecord(
+                        id = doc.id,
+                        promiseId = doc.getString("promiseId").orEmpty(),
+                        ownerId = doc.getString("ownerId").orEmpty(),
+                        authorName = doc.getString("authorName") ?: "Civic Contributor",
+                        recordType = StoryRecordType.fromValue(doc.getString("recordType")),
+                        title = doc.getString("title").orEmpty(),
+                        subtitle = doc.getString("subtitle").orEmpty(),
+                        summary = doc.getString("summary").orEmpty(),
+                        allocatedUsd = doc.getLong("allocatedUsd") ?: 0L,
+                        spentUsd = doc.getLong("spentUsd") ?: 0L,
+                        sourceUrl = doc.getString("sourceUrl").orEmpty(),
+                        sourceTitle = doc.getString("sourceTitle").orEmpty(),
+                        sourceDomain = doc.getString("sourceDomain").orEmpty(),
+                        isPublic = doc.getBoolean("isPublic") ?: true,
+                        createdAt = doc.getString("createdAt").orEmpty(),
+                    )
+                }
+                onUpdate(list)
+            }
+    }
+
     suspend fun createPromise(
         user: FirebaseUser,
         officialName: String,
@@ -212,7 +244,6 @@ class KeptRepository {
         )
         val ref = db.collection("promises").add(payload).await()
 
-        // Automatically seed the Promisor and initial timeline event for "Behind the Promise"
         runCatching {
             createStoryActor(
                 user = user,
@@ -317,6 +348,38 @@ class KeptRepository {
         db.collection("story_events").add(payload).await()
     }
 
+    suspend fun createStoryRecord(
+        user: FirebaseUser,
+        promiseId: String,
+        recordType: StoryRecordType,
+        title: String,
+        subtitle: String,
+        summary: String,
+        allocatedUsd: Long,
+        spentUsd: Long,
+        sourceUrl: String,
+        sourceTitle: String,
+        sourceDomain: String,
+    ) {
+        val payload = hashMapOf(
+            "promiseId" to promiseId,
+            "ownerId" to user.uid,
+            "authorName" to publicAuthorName(user.displayName),
+            "recordType" to recordType.value,
+            "title" to title,
+            "subtitle" to subtitle,
+            "summary" to summary,
+            "allocatedUsd" to allocatedUsd.coerceAtLeast(0L),
+            "spentUsd" to spentUsd.coerceAtLeast(0L),
+            "sourceUrl" to sourceUrl,
+            "sourceTitle" to sourceTitle,
+            "sourceDomain" to sourceDomain,
+            "isPublic" to true,
+            "createdAt" to nowIsoMillis(),
+        )
+        db.collection("story_records").add(payload).await()
+    }
+
     suspend fun deletePromise(promiseId: String) {
         db.collection("promises").document(promiseId).delete().await()
     }
@@ -331,6 +394,10 @@ class KeptRepository {
 
     suspend fun deleteStoryEvent(eventId: String) {
         db.collection("story_events").document(eventId).delete().await()
+    }
+
+    suspend fun deleteStoryRecord(recordId: String) {
+        db.collection("story_records").document(recordId).delete().await()
     }
 
     suspend fun toggleEndorsement(

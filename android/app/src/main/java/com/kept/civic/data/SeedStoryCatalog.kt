@@ -3,12 +3,14 @@ package com.kept.civic.data
 import com.kept.civic.model.ActorRoleType
 import com.kept.civic.model.StoryActor
 import com.kept.civic.model.StoryEvent
+import com.kept.civic.model.StoryRecord
+import com.kept.civic.model.StoryRecordType
 import com.kept.civic.model.TimelineStage
 
 /**
- * Curated, source-backed baseline stakeholders and timelines for the seeded starter promises.
- * Community submissions stored in Firestore (/story_actors and /story_events) merge seamlessly
- * alongside these records so every promise immediately has a complete "Behind the Promise" chain.
+ * Curated, source-backed baseline stakeholders, timelines, statements/videos, laws/policies,
+ * and funding records for the seeded starter promises. Community records stored in Firestore
+ * (/story_actors, /story_events, /story_records) merge seamlessly alongside these baselines.
  */
 object SeedStoryCatalog {
 
@@ -230,6 +232,16 @@ object SeedStoryCatalog {
             roleSummary = "Issued federal Value Pricing Pilot Program authorization required for toll activation.",
             sourceUrl = "https://congestionreliefzone.mta.info/",
             sourceTitle = "FHWA & MTA — Program Authorization",
+            sourceDomain = "congestionreliefzone.mta.info",
+        ),
+        actor(
+            id = "seed-act-nyc-4",
+            promiseId = "seed-nyc-congestion-pricing",
+            name = "U.S. Federal Infrastructure & ARPA Funds",
+            roleType = ActorRoleType.FUNDER,
+            roleSummary = "Matched transit modernization grants paired alongside congestion tolling revenue.",
+            sourceUrl = "https://congestionreliefzone.mta.info/",
+            sourceTitle = "MTA — Federal Capital Matching Funds",
             sourceDomain = "congestionreliefzone.mta.info",
         ),
 
@@ -514,6 +526,164 @@ object SeedStoryCatalog {
         ),
     )
 
+    val records: List<StoryRecord> = listOf(
+        // Boston: Statement/Video + Law/Policy + Money Allocated & Spent
+        record(
+            id = "seed-rec-bos-stmt",
+            promiseId = "seed-boston-fare-free-bus",
+            type = StoryRecordType.VIDEO,
+            title = "Mayor Wu Inaugural Transit Remarks & Press Briefing",
+            subtitle = "Official Announcement · Nov 2021",
+            summary = "Outlined expansion of fare-free bus operations on Routes 23, 28, and 29 to speed commutes and lower transit costs.",
+            sourceUrl = "https://www.boston.gov/departments/transportation/fare-free-bus-program",
+            sourceTitle = "Boston.gov — Official Announcement Archive",
+            sourceDomain = "boston.gov",
+        ),
+        record(
+            id = "seed-rec-bos-law",
+            promiseId = "seed-boston-fare-free-bus",
+            type = StoryRecordType.LAW_POLICY,
+            title = "City of Boston–MBTA Fare Reimbursement Agreement",
+            subtitle = "Enacted Policy · Municipal Appropriation",
+            summary = "Intergovernmental contract reimbursing MBTA for foregone fare revenue across Routes 23, 28, and 29.",
+            sourceUrl = "https://www.boston.gov/departments/transportation/fare-free-bus-program",
+            sourceTitle = "City of Boston — MBTA Program Agreement",
+            sourceDomain = "boston.gov",
+        ),
+        record(
+            id = "seed-rec-bos-fund",
+            promiseId = "seed-boston-fare-free-bus",
+            type = StoryRecordType.FUNDING,
+            title = "Multi-Year Fare-Free Bus Reimbursement Fund",
+            subtitle = "ARPA & City Operating Budget · FY22–FY26",
+            summary = "Dedicated municipal and federal recovery funds covering MBTA fare reimbursements and corridor evaluation.",
+            allocatedUsd = 16_000_000L,
+            spentUsd = 14_200_000L,
+            sourceUrl = "https://www.boston.gov/departments/transportation/fare-free-bus-program",
+            sourceTitle = "City of Boston — Program Budget & Spending",
+            sourceDomain = "boston.gov",
+        ),
+
+        // Austin: Law/Policy + Money
+        record(
+            id = "seed-rec-atx-law",
+            promiseId = "seed-austin-affordable-homes",
+            type = StoryRecordType.LAW_POLICY,
+            title = "Austin Strategic Housing Blueprint & HOME Zoning Reforms",
+            subtitle = "Adopted Resolution · City Council",
+            summary = "Established citywide district-by-district income-restricted housing targets paired with missing-middle zoning updates.",
+            sourceUrl = "https://www.austintexas.gov/department/austin-strategic-housing-blueprint",
+            sourceTitle = "City of Austin — Housing Blueprint Policy",
+            sourceDomain = "austintexas.gov",
+        ),
+        record(
+            id = "seed-rec-atx-fund",
+            promiseId = "seed-austin-affordable-homes",
+            type = StoryRecordType.FUNDING,
+            title = "2018 & 2022 Affordable Housing General Obligation Bonds",
+            subtitle = "Voter-Approved Municipal Bonds",
+            summary = "Capital bond pool funding land acquisition, nonprofit housing development, and low-income home repair.",
+            allocatedUsd = 600_000_000L,
+            spentUsd = 390_000_000L,
+            sourceUrl = "https://www.austintexas.gov/department/austin-strategic-housing-blueprint",
+            sourceTitle = "Austin Housing Dept. — Bond Expenditure Tracker",
+            sourceDomain = "austintexas.gov",
+        ),
+
+        // EPA Lead Pipes: Law + Money
+        record(
+            id = "seed-rec-epa-law",
+            promiseId = "seed-us-lead-pipes",
+            type = StoryRecordType.LAW_POLICY,
+            title = "EPA Lead and Copper Rule Improvements (40 CFR Part 141)",
+            subtitle = "Final Federal Rule · Oct 2024",
+            summary = "Mandates full replacement of lead service lines within 10 years and lowers the drinking water action level from 15 ppb to 10 ppb.",
+            sourceUrl = "https://www.epa.gov/ground-water-and-drinking-water/lead-and-copper-rule-improvements",
+            sourceTitle = "EPA — Final Rule Text & Summary",
+            sourceDomain = "epa.gov",
+        ),
+        record(
+            id = "seed-rec-epa-fund",
+            promiseId = "seed-us-lead-pipes",
+            type = StoryRecordType.FUNDING,
+            title = "Bipartisan Infrastructure Law Lead Service Line Replacement Fund",
+            subtitle = "Federal DWSRF Grants · FY22–FY26",
+            summary = "Dedicated $15B federal appropriation distributed to state drinking water revolving funds for municipal pipe removal.",
+            allocatedUsd = 15_000_000_000L,
+            spentUsd = 6_400_000_000L,
+            sourceUrl = "https://www.epa.gov/ground-water-and-drinking-water/lead-and-copper-rule-improvements",
+            sourceTitle = "U.S. EPA — State Revolving Fund Allocations",
+            sourceDomain = "epa.gov",
+        ),
+
+        // Paris Seine: Money + Statement
+        record(
+            id = "seed-rec-par-fund",
+            promiseId = "seed-paris-seine-swimming",
+            type = StoryRecordType.FUNDING,
+            title = "Greater Paris Seine Clean-Up & Stormwater Basin Program",
+            subtitle = "City of Paris, State & Regional Capital Fund",
+            summary = "Funded the Austerlitz retention reservoir, sewer separation, and riverfront bathing site construction.",
+            allocatedUsd = 1_500_000_000L,
+            spentUsd = 1_450_000_000L,
+            sourceUrl = "https://www.paris.fr/en/pages/swimming-in-the-seine-is-open-to-the-public-31628",
+            sourceTitle = "Paris.fr — Seine Investment Breakdown",
+            sourceDomain = "paris.fr",
+        ),
+
+        // NYC Congestion Pricing: Law + Statement
+        record(
+            id = "seed-rec-nyc-law",
+            promiseId = "seed-nyc-congestion-pricing",
+            type = StoryRecordType.LAW_POLICY,
+            title = "MTA Reform and Traffic Mobility Act (NY State Law)",
+            subtitle = "Enacted Statute & FHWA Tolling Agreement",
+            summary = "Authorized Manhattan Central Business District tolling dedicating net revenues to MTA capital lockbox investments.",
+            sourceUrl = "https://congestionreliefzone.mta.info/",
+            sourceTitle = "MTA — Traffic Mobility Act Summary",
+            sourceDomain = "congestionreliefzone.mta.info",
+        ),
+        record(
+            id = "seed-rec-nyc-stmt",
+            promiseId = "seed-nyc-congestion-pricing",
+            type = StoryRecordType.STATEMENT,
+            title = "Governor Hochul Revised $9 Congestion Relief Announcement",
+            subtitle = "Executive Briefing · Nov 2024",
+            summary = "Reinstated Manhattan congestion pricing at a $9 peak passenger toll to unlock $15B in MTA transit capital projects.",
+            sourceUrl = "https://congestionreliefzone.mta.info/",
+            sourceTitle = "MTA — Congestion Relief Zone Overview",
+            sourceDomain = "congestionreliefzone.mta.info",
+        ),
+
+        // California Insulin: Funding + Law
+        record(
+            id = "seed-rec-ca-fund",
+            promiseId = "seed-ca-insulin-cap",
+            type = StoryRecordType.FUNDING,
+            title = "CalRx Biosimilar Insulin Manufacturing Appropriation",
+            subtitle = "California State Budget Allocation",
+            summary = "State funding supporting biosimilar insulin development, FDA regulatory filing, and California manufacturing capacity.",
+            allocatedUsd = 100_000_000L,
+            spentUsd = 52_000_000L,
+            sourceUrl = "https://calrx.ca.gov/insulin/",
+            sourceTitle = "CalRx — Program Budget & Contract Details",
+            sourceDomain = "calrx.ca.gov",
+        ),
+
+        // Seattle Vision Zero: Policy
+        record(
+            id = "seed-rec-sea-law",
+            promiseId = "seed-seattle-vision-zero",
+            type = StoryRecordType.LAW_POLICY,
+            title = "Seattle Vision Zero Action Plan & 25 MPH Arterial Speed Policy",
+            subtitle = "Adopted Municipal Safety Policy",
+            summary = "Lowered default arterial speed limits, added automated school-zone cameras, and prioritized high-injury corridor redesigns.",
+            sourceUrl = "https://www.seattle.gov/transportation/projects-and-programs/safety-first/vision-zero",
+            sourceTitle = "SDOT — Vision Zero Policy Review",
+            sourceDomain = "seattle.gov",
+        ),
+    )
+
     private fun actor(
         id: String,
         promiseId: String,
@@ -564,6 +734,37 @@ object SeedStoryCatalog {
         sourceDomain = sourceDomain,
         isPublic = true,
         createdAt = createdAt,
+        isSeedFallback = true,
+    )
+
+    private fun record(
+        id: String,
+        promiseId: String,
+        type: StoryRecordType,
+        title: String,
+        subtitle: String,
+        summary: String,
+        allocatedUsd: Long = 0L,
+        spentUsd: Long = 0L,
+        sourceUrl: String,
+        sourceTitle: String,
+        sourceDomain: String,
+    ) = StoryRecord(
+        id = id,
+        promiseId = promiseId,
+        ownerId = "system_seed",
+        authorName = "Kept Civic Desk",
+        recordType = type,
+        title = title,
+        subtitle = subtitle,
+        summary = summary,
+        allocatedUsd = allocatedUsd,
+        spentUsd = spentUsd,
+        sourceUrl = sourceUrl,
+        sourceTitle = sourceTitle,
+        sourceDomain = sourceDomain,
+        isPublic = true,
+        createdAt = "2026-01-20T12:00:00.000Z",
         isSeedFallback = true,
     )
 }

@@ -95,6 +95,11 @@ service cloud.firestore {
         && stage in ['announced', 'funding', 'vote', 'implementation', 'oversight', 'outcome'];
     }
 
+    function isValidRecordType(recordType) {
+      return recordType is string
+        && recordType in ['statement', 'video', 'law_policy', 'funding'];
+    }
+
     function isValidIsoTimestamp(ts) {
       return ts is string
         && ts.size() >= 20
@@ -220,6 +225,33 @@ service cloud.firestore {
         && isValidIsoTimestamp(data.createdAt);
     }
 
+    function isValidStoryRecord(data) {
+      return data.keys().hasAll([
+          'promiseId', 'ownerId', 'authorName', 'recordType', 'title', 'subtitle', 'summary',
+          'allocatedUsd', 'spentUsd', 'sourceUrl', 'sourceTitle', 'sourceDomain', 'isPublic', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'promiseId', 'ownerId', 'authorName', 'recordType', 'title', 'subtitle', 'summary',
+          'allocatedUsd', 'spentUsd', 'sourceUrl', 'sourceTitle', 'sourceDomain', 'isPublic', 'createdAt'
+        ])
+        && data.promiseId is string && data.promiseId.size() >= 1 && data.promiseId.size() <= 128
+        && data.promiseId.matches("^[a-zA-Z0-9_-]+$")
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80
+        && isValidRecordType(data.recordType)
+        && data.title is string && data.title.size() >= 5 && data.title.size() <= 140
+        && data.subtitle is string && data.subtitle.size() >= 2 && data.subtitle.size() <= 120
+        && data.summary is string && data.summary.size() >= 10 && data.summary.size() <= 400
+        && data.allocatedUsd is int && data.allocatedUsd >= 0 && data.allocatedUsd <= 10000000000000
+        && data.spentUsd is int && data.spentUsd >= 0 && data.spentUsd <= 10000000000000
+        && isValidUrl(data.sourceUrl)
+        && data.sourceTitle is string && data.sourceTitle.size() >= 3 && data.sourceTitle.size() <= 140
+        && isValidDomain(data.sourceDomain)
+        && sourceMatchesDomain(data.sourceUrl, data.sourceDomain)
+        && data.isPublic is bool
+        && isValidIsoTimestamp(data.createdAt);
+    }
+
     match /promises/{promiseId} {
       allow get, list: if resource.data.isPublic == true;
       allow create: if isAuthenticated()
@@ -280,6 +312,19 @@ service cloud.firestore {
         && isPublicPromise(request.resource.data.promiseId);
       allow update: if isOwner(resource.data.ownerId)
         && isValidStoryEvent(request.resource.data)
+        && areImmutableFieldsUnchanged(['promiseId', 'ownerId', 'authorName', 'isPublic', 'createdAt']);
+      allow delete: if isOwner(resource.data.ownerId);
+    }
+
+    match /story_records/{recordId} {
+      allow get, list: if resource.data.isPublic == true;
+      allow create: if isAuthenticated()
+        && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.isPublic == true
+        && isValidStoryRecord(request.resource.data)
+        && isPublicPromise(request.resource.data.promiseId);
+      allow update: if isOwner(resource.data.ownerId)
+        && isValidStoryRecord(request.resource.data)
         && areImmutableFieldsUnchanged(['promiseId', 'ownerId', 'authorName', 'isPublic', 'createdAt']);
       allow delete: if isOwner(resource.data.ownerId);
     }

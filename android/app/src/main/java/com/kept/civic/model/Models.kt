@@ -3,6 +3,7 @@ package com.kept.civic.model
 import androidx.annotation.DrawableRes
 import com.kept.civic.R
 import java.net.URI
+import java.text.NumberFormat
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -84,6 +85,18 @@ enum class TimelineStage(val value: String, val label: String) {
     companion object {
         fun fromValue(v: String?): TimelineStage =
             entries.firstOrNull { it.value == v } ?: IMPLEMENTATION
+    }
+}
+
+enum class StoryRecordType(val value: String, val label: String) {
+    STATEMENT("statement", "Statement"),
+    VIDEO("video", "Video"),
+    LAW_POLICY("law_policy", "Law / Policy"),
+    FUNDING("funding", "Funding");
+
+    companion object {
+        fun fromValue(v: String?): StoryRecordType =
+            entries.firstOrNull { it.value == v } ?: STATEMENT
     }
 }
 
@@ -186,10 +199,56 @@ data class StoryEvent(
     val isSeedFallback: Boolean = false,
 )
 
+data class StoryRecord(
+    val id: String,
+    val promiseId: String,
+    val ownerId: String,
+    val authorName: String,
+    val recordType: StoryRecordType,
+    val title: String,
+    val subtitle: String,
+    val summary: String,
+    val allocatedUsd: Long,
+    val spentUsd: Long,
+    val sourceUrl: String,
+    val sourceTitle: String,
+    val sourceDomain: String,
+    val isPublic: Boolean,
+    val createdAt: String,
+    val isSeedFallback: Boolean = false,
+)
+
 data class ActorInvolvement(
     val actor: StoryActor,
     val promise: CivicPromise,
     val effectiveStatus: PromiseStatus,
+)
+
+enum class GraphNodeKind(val label: String) {
+    POLITICIAN("Politician / Official"),
+    COUNCIL("Council / Decision-maker"),
+    DEPARTMENT("Dept. / Implementer"),
+    ORGANIZATION("Organization / Funder"),
+    PROMISE("Promise / Project"),
+}
+
+data class RelationshipEdge(
+    val id: String,
+    val targetName: String,
+    val targetKind: GraphNodeKind,
+    val relationshipLabel: String,
+    val documentedSummary: String,
+    val sourceUrl: String,
+    val sourceDomain: String,
+    val linkedPromiseId: String?,
+    val linkedStatus: PromiseStatus? = null,
+    val actorRole: ActorRoleType? = null,
+)
+
+data class RelatedStoryLink(
+    val promise: CivicPromise,
+    val effectiveStatus: PromiseStatus,
+    val connectionReason: String,
 )
 
 sealed interface UrlValidation {
@@ -236,6 +295,15 @@ fun formatShortDate(iso: String): String {
         SHORT_DATE_FORMAT.format(Instant.parse(iso))
     } catch (_: Exception) {
         iso.take(10)
+    }
+}
+
+fun formatCompactUsd(amount: Long): String {
+    return when {
+        amount >= 1_000_000_000L -> String.format(Locale.US, "$%.1fB", amount / 1_000_000_000.0)
+        amount >= 1_000_000L -> String.format(Locale.US, "$%.1fM", amount / 1_000_000.0)
+        amount >= 1_000L -> String.format(Locale.US, "$%.0fK", amount / 1_000.0)
+        else -> NumberFormat.getCurrencyInstance(Locale.US).apply { maximumFractionDigits = 0 }.format(amount)
     }
 }
 

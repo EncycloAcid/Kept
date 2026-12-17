@@ -7,6 +7,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,7 +16,6 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -31,15 +31,19 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.outlined.AccountBalance
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Balance
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Engineering
 import androidx.compose.material.icons.outlined.Gavel
 import androidx.compose.material.icons.outlined.Groups
+import androidx.compose.material.icons.outlined.Hub
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.Payments
+import androidx.compose.material.icons.outlined.PlayCircle
+import androidx.compose.material.icons.outlined.RecordVoiceOver
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material3.Button
@@ -48,6 +52,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
@@ -76,11 +81,15 @@ import androidx.compose.ui.unit.sp
 import com.kept.civic.model.ActorRoleType
 import com.kept.civic.model.CivicPromise
 import com.kept.civic.model.PromiseStatus
+import com.kept.civic.model.RelatedStoryLink
 import com.kept.civic.model.SourceVerification
 import com.kept.civic.model.StoryActor
 import com.kept.civic.model.StoryEvent
+import com.kept.civic.model.StoryRecord
+import com.kept.civic.model.StoryRecordType
 import com.kept.civic.model.TimelineStage
 import com.kept.civic.model.UrlValidation
+import com.kept.civic.model.formatCompactUsd
 import com.kept.civic.model.formatShortDate
 import com.kept.civic.model.validateSourceUrl
 import com.kept.civic.ui.theme.KeptColors
@@ -89,18 +98,28 @@ import com.kept.civic.ui.theme.pillTextColor
 import com.kept.civic.ui.theme.pillTint
 import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+private enum class StoryTab(val label: String) {
+    OVERVIEW("People & Map"),
+    TIMELINE("Timeline & Clips"),
+    LAWS_MONEY("Laws & Money"),
+    EVIDENCE("Evidence"),
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun StoryDetailsSheet(
     promise: CivicPromise,
     effectiveStatus: PromiseStatus,
     actors: List<StoryActor>,
     events: List<StoryEvent>,
+    records: List<StoryRecord>,
     verifications: List<SourceVerification>,
+    relatedStories: List<RelatedStoryLink>,
     initialShowVerifyForm: Boolean,
     currentUserId: String?,
     onDismiss: () -> Unit,
     onOpenActorProfile: (actorName: String) -> Unit,
+    onOpenRelatedStory: (promiseId: String) -> Unit,
     onSubmitVerification: suspend (
         verdict: PromiseStatus,
         sourceUrl: String,
@@ -125,18 +144,44 @@ fun StoryDetailsSheet(
         sourceTitle: String,
         sourceDomain: String,
     ) -> Boolean,
+    onAddRecord: suspend (
+        recordType: StoryRecordType,
+        title: String,
+        subtitle: String,
+        summary: String,
+        allocatedUsd: Long,
+        spentUsd: Long,
+        sourceUrl: String,
+        sourceTitle: String,
+        sourceDomain: String,
+    ) -> Boolean,
     onDeleteVerification: (String) -> Unit,
     onDeleteActor: (String) -> Unit,
     onDeleteEvent: (String) -> Unit,
+    onDeleteRecord: (String) -> Unit,
 ) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
+    var activeTab by remember(promise.id, initialShowVerifyForm) {
+        mutableStateOf(if (initialShowVerifyForm) StoryTab.EVIDENCE else StoryTab.OVERVIEW)
+    }
     var showActorForm by remember(promise.id) { mutableStateOf(false) }
     var showEventForm by remember(promise.id) { mutableStateOf(false) }
+    var showRecordForm by remember(promise.id) { mutableStateOf(false) }
+    var defaultRecordType by remember(promise.id) { mutableStateOf(StoryRecordType.LAW_POLICY) }
     var showVerifyForm by remember(promise.id, initialShowVerifyForm) {
         mutableStateOf(initialShowVerifyForm)
+    }
+
+    val statementsAndVideos = remember(records) {
+        records.filter { it.recordType == StoryRecordType.STATEMENT || it.recordType == StoryRecordType.VIDEO }
+    }
+    val lawsAndPolicies = remember(records) {
+        records.filter { it.recordType == StoryRecordType.LAW_POLICY }
+    }
+    val fundingRecords = remember(records) {
+        records.filter { it.recordType == StoryRecordType.FUNDING }
     }
 
     ModalBottomSheet(
@@ -152,7 +197,7 @@ fun StoryDetailsSheet(
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 36.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
             // Top Sheet Header
             Row(
@@ -162,13 +207,13 @@ fun StoryDetailsSheet(
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
-                        text = "Behind the Promise",
+                        text = "The Story · Investigation",
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = KeptColors.Accent,
                     )
                     Text(
-                        text = "Story Details",
+                        text = "Behind the Promise",
                         style = MaterialTheme.typography.headlineSmall,
                         color = KeptColors.InkPrimary,
                     )
@@ -182,7 +227,7 @@ fun StoryDetailsSheet(
                 }
             }
 
-            // Story Hero Banner Card
+            // Compact Hero Banner Card
             Surface(
                 shape = RoundedCornerShape(20.dp),
                 color = KeptColors.SurfaceElevated,
@@ -193,7 +238,7 @@ fun StoryDetailsSheet(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(132.dp),
+                            .height(116.dp),
                     ) {
                         Image(
                             painter = painterResource(id = promise.backdropKey.drawableRes),
@@ -231,6 +276,34 @@ fun StoryDetailsSheet(
                                 )
                             }
                         }
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = Color(0xCC0A0B0E),
+                            border = BorderStroke(1.dp, KeptColors.Accent.copy(alpha = 0.5f)),
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(12.dp)
+                                .clickable { onOpenActorProfile(promise.officialName) },
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Hub,
+                                    contentDescription = null,
+                                    tint = KeptColors.Accent,
+                                    modifier = Modifier.size(13.dp),
+                                )
+                                Text(
+                                    text = "Map",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = KeptColors.InkPrimary,
+                                )
+                            }
+                        }
                         Text(
                             text = promise.officialName,
                             fontSize = 13.sp,
@@ -238,30 +311,24 @@ fun StoryDetailsSheet(
                             color = KeptColors.InkSecondary,
                             modifier = Modifier
                                 .align(Alignment.BottomStart)
-                                .padding(horizontal = 16.dp, vertical = 10.dp)
+                                .padding(horizontal = 16.dp, vertical = 9.dp)
                                 .clickable { onOpenActorProfile(promise.officialName) },
                         )
                     }
 
                     Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.padding(15.dp),
+                        verticalArrangement = Arrangement.spacedBy(7.dp),
                     ) {
                         Text(
                             text = promise.title,
-                            fontSize = 17.sp,
+                            fontSize = 16.sp,
                             fontWeight = FontWeight.Bold,
-                            lineHeight = 23.sp,
+                            lineHeight = 22.sp,
                             color = KeptColors.InkPrimary,
                         )
                         Text(
-                            text = promise.details,
-                            fontSize = 13.sp,
-                            lineHeight = 19.sp,
-                            color = KeptColors.InkSecondary,
-                        )
-                        Text(
-                            text = "${actors.size} involved  ·  ${events.size} timeline steps  ·  ${verifications.size + 1} sources  ·  Target ${promise.targetDate}",
+                            text = "${actors.size} involved  ·  ${events.size} events  ·  ${lawsAndPolicies.size} laws  ·  ${fundingRecords.size} budgets  ·  Target ${promise.targetDate}",
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Medium,
                             color = KeptColors.InkMuted,
@@ -270,10 +337,94 @@ fun StoryDetailsSheet(
                 }
             }
 
+            // Sleek Horizontal Story Investigation Tabs
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                StoryTab.entries.forEach { tab ->
+                    val selected = activeTab == tab
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = if (selected) KeptColors.InkPrimary else KeptColors.InputFill,
+                        border = BorderStroke(
+                            1.dp,
+                            if (selected) Color.Transparent else KeptColors.Hairline,
+                        ),
+                        modifier = Modifier.clickable { activeTab = tab },
+                    ) {
+                        Text(
+                            text = tab.label,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (selected) KeptColors.Canvas else KeptColors.InkSecondary,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                        )
+                    }
+                }
+            }
+
             // =====================================================================
-            // SECTION 1: EVERYONE INVOLVED (People & Organizations)
+            // TAB 1: PEOPLE, RELATIONSHIP MAP & RELATED STORIES
             // =====================================================================
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (activeTab == StoryTab.OVERVIEW) {
+                // Quick Visual Map Entry Banner
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = KeptColors.AccentSoft,
+                    border = BorderStroke(1.dp, KeptColors.Accent.copy(alpha = 0.32f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onOpenActorProfile(promise.officialName) },
+                ) {
+                    Row(
+                        modifier = Modifier.padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(KeptColors.Accent),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Hub,
+                                contentDescription = null,
+                                tint = KeptColors.AccentInk,
+                                modifier = Modifier.size(21.dp),
+                            )
+                        }
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text(
+                                text = "Explore Political Relationship Map",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = KeptColors.InkPrimary,
+                            )
+                            Text(
+                                text = "See how ${promise.officialName} connects to councils, agencies, funders, and projects",
+                                fontSize = 12.sp,
+                                lineHeight = 16.sp,
+                                color = KeptColors.InkSecondary,
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                            contentDescription = null,
+                            tint = KeptColors.Accent,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
+
+                // Everyone Involved Header
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -282,41 +433,21 @@ fun StoryDetailsSheet(
                     Column {
                         Text(
                             text = "Everyone involved",
-                            fontSize = 17.sp,
+                            fontSize = 16.sp,
                             fontWeight = FontWeight.Bold,
                             color = KeptColors.InkPrimary,
                         )
                         Text(
-                            text = "Tap any person or organization to view their Kept profile",
+                            text = "Tap any person or org to explore their map",
                             fontSize = 12.sp,
                             color = KeptColors.InkMuted,
                         )
                     }
-                    Surface(
-                        shape = RoundedCornerShape(999.dp),
-                        color = if (showActorForm) KeptColors.InputFill else KeptColors.GlassLight,
-                        border = BorderStroke(1.dp, KeptColors.Hairline),
-                        modifier = Modifier.clickable { showActorForm = !showActorForm },
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            Icon(
-                                imageVector = if (showActorForm) Icons.Outlined.Close else Icons.Outlined.Add,
-                                contentDescription = null,
-                                tint = KeptColors.InkPrimary,
-                                modifier = Modifier.size(14.dp),
-                            )
-                            Text(
-                                text = if (showActorForm) "Close" else "Add",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = KeptColors.InkPrimary,
-                            )
-                        }
-                    }
+                    SmallActionPill(
+                        label = if (showActorForm) "Close" else "Add",
+                        isClose = showActorForm,
+                        onClick = { showActorForm = !showActorForm },
+                    )
                 }
 
                 // Accountability Distinction Note
@@ -374,14 +505,86 @@ fun StoryDetailsSheet(
                         onDelete = { onDeleteActor(actor.id) },
                     )
                 }
+
+                // Related Promises & Stories
+                if (relatedStories.isNotEmpty()) {
+                    HorizontalDivider(color = KeptColors.Hairline)
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(
+                            text = "Related promises & stories",
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = KeptColors.InkPrimary,
+                        )
+                        Text(
+                            text = "See how decisions, funding, and actors connect across Kept",
+                            fontSize = 12.sp,
+                            color = KeptColors.InkMuted,
+                        )
+                        relatedStories.forEach { related ->
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = KeptColors.SurfaceElevated,
+                                border = BorderStroke(1.dp, KeptColors.Hairline),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { onOpenRelatedStory(related.promise.id) },
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(14.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(5.dp),
+                                    ) {
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(7.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            StoryStatusPill(status = related.effectiveStatus)
+                                            Text(
+                                                text = related.connectionReason,
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Medium,
+                                                color = KeptColors.Accent,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                        Text(
+                                            text = related.promise.title,
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = KeptColors.InkPrimary,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            text = "${related.promise.officialName} · ${related.promise.location}",
+                                            fontSize = 12.sp,
+                                            color = KeptColors.InkMuted,
+                                        )
+                                    }
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                        contentDescription = "Open related story",
+                                        tint = KeptColors.InkMuted,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
 
-            HorizontalDivider(color = KeptColors.Hairline)
-
             // =====================================================================
-            // SECTION 2: STORY TIMELINE
+            // TAB 2: TIMELINE & ORIGINAL STATEMENTS / VIDEOS
             // =====================================================================
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (activeTab == StoryTab.TIMELINE) {
+                // Original Statements & Videos
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -389,42 +592,91 @@ fun StoryDetailsSheet(
                 ) {
                     Column {
                         Text(
-                            text = "Story timeline",
-                            fontSize = 17.sp,
+                            text = "Original statements & videos",
+                            fontSize = 16.sp,
                             fontWeight = FontWeight.Bold,
                             color = KeptColors.InkPrimary,
                         )
                         Text(
-                            text = "How this promise unfolded step by step",
+                            text = "Speeches, press briefings, and official quotes",
                             fontSize = 12.sp,
                             color = KeptColors.InkMuted,
                         )
                     }
-                    Surface(
-                        shape = RoundedCornerShape(999.dp),
-                        color = if (showEventForm) KeptColors.InputFill else KeptColors.GlassLight,
-                        border = BorderStroke(1.dp, KeptColors.Hairline),
-                        modifier = Modifier.clickable { showEventForm = !showEventForm },
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            Icon(
-                                imageVector = if (showEventForm) Icons.Outlined.Close else Icons.Outlined.Add,
-                                contentDescription = null,
-                                tint = KeptColors.InkPrimary,
-                                modifier = Modifier.size(14.dp),
-                            )
-                            Text(
-                                text = if (showEventForm) "Close" else "Add step",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = KeptColors.InkPrimary,
-                            )
-                        }
+                    SmallActionPill(
+                        label = if (showRecordForm && (defaultRecordType == StoryRecordType.STATEMENT || defaultRecordType == StoryRecordType.VIDEO)) "Close" else "Add",
+                        isClose = showRecordForm && (defaultRecordType == StoryRecordType.STATEMENT || defaultRecordType == StoryRecordType.VIDEO),
+                        onClick = {
+                            defaultRecordType = StoryRecordType.VIDEO
+                            showRecordForm = !showRecordForm
+                        },
+                    )
+                }
+
+                AnimatedVisibility(
+                    visible = showRecordForm && (defaultRecordType == StoryRecordType.STATEMENT || defaultRecordType == StoryRecordType.VIDEO),
+                ) {
+                    AddStoryRecordForm(
+                        allowedTypes = listOf(StoryRecordType.VIDEO, StoryRecordType.STATEMENT),
+                        initialType = defaultRecordType,
+                        isSignedIn = currentUserId != null,
+                        onSubmit = { type, title, sub, summary, alloc, spent, url, srcTitle, domain ->
+                            val ok = onAddRecord(type, title, sub, summary, alloc, spent, url, srcTitle, domain)
+                            if (ok) showRecordForm = false
+                            ok
+                        },
+                    )
+                }
+
+                if (statementsAndVideos.isEmpty()) {
+                    Text(
+                        text = "No extra speeches or video clips added yet—tap Add to link a press briefing or statement.",
+                        fontSize = 12.sp,
+                        color = KeptColors.InkMuted,
+                    )
+                } else {
+                    statementsAndVideos.forEach { rec ->
+                        StoryRecordCard(
+                            record = rec,
+                            canDelete = !rec.isSeedFallback && currentUserId != null && currentUserId == rec.ownerId,
+                            onOpen = {
+                                runCatching {
+                                    context.startActivity(
+                                        Intent(Intent.ACTION_VIEW, Uri.parse(rec.sourceUrl)),
+                                    )
+                                }
+                            },
+                            onDelete = { onDeleteRecord(rec.id) },
+                        )
                     }
+                }
+
+                HorizontalDivider(color = KeptColors.Hairline)
+
+                // Story Timeline
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column {
+                        Text(
+                            text = "Timeline of events",
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = KeptColors.InkPrimary,
+                        )
+                        Text(
+                            text = "How one decision led to the next",
+                            fontSize = 12.sp,
+                            color = KeptColors.InkMuted,
+                        )
+                    }
+                    SmallActionPill(
+                        label = if (showEventForm) "Close" else "Add step",
+                        isClose = showEventForm,
+                        onClick = { showEventForm = !showEventForm },
+                    )
                 }
 
                 AnimatedVisibility(visible = showEventForm) {
@@ -440,7 +692,7 @@ fun StoryDetailsSheet(
 
                 if (events.isEmpty()) {
                     Text(
-                        text = "No timeline milestones logged yet. Add the first step with a source.",
+                        text = "No timeline milestones logged yet.",
                         fontSize = 13.sp,
                         color = KeptColors.InkMuted,
                     )
@@ -465,12 +717,11 @@ fun StoryDetailsSheet(
                 }
             }
 
-            HorizontalDivider(color = KeptColors.Hairline)
-
             // =====================================================================
-            // SECTION 3: SOURCES & EVIDENCE (+ Confirm Goal Status)
+            // TAB 3: LAWS, POLICIES & MONEY ALLOCATED / SPENT
             // =====================================================================
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (activeTab == StoryTab.LAWS_MONEY) {
+                // Money Allocated & Spent
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -478,18 +729,141 @@ fun StoryDetailsSheet(
                 ) {
                     Column {
                         Text(
-                            text = "Sources & evidence",
-                            fontSize = 17.sp,
+                            text = "Money allocated & spent",
+                            fontSize = 16.sp,
                             fontWeight = FontWeight.Bold,
                             color = KeptColors.InkPrimary,
                         )
                         Text(
-                            text = "Every status claim must cite a public source",
+                            text = "Budgets, bonds, and grant disbursements",
                             fontSize = 12.sp,
                             color = KeptColors.InkMuted,
                         )
                     }
+                    SmallActionPill(
+                        label = if (showRecordForm && defaultRecordType == StoryRecordType.FUNDING) "Close" else "Add",
+                        isClose = showRecordForm && defaultRecordType == StoryRecordType.FUNDING,
+                        onClick = {
+                            defaultRecordType = StoryRecordType.FUNDING
+                            showRecordForm = !showRecordForm
+                        },
+                    )
                 }
+
+                AnimatedVisibility(visible = showRecordForm && defaultRecordType == StoryRecordType.FUNDING) {
+                    AddStoryRecordForm(
+                        allowedTypes = listOf(StoryRecordType.FUNDING),
+                        initialType = StoryRecordType.FUNDING,
+                        isSignedIn = currentUserId != null,
+                        onSubmit = { type, title, sub, summary, alloc, spent, url, srcTitle, domain ->
+                            val ok = onAddRecord(type, title, sub, summary, alloc, spent, url, srcTitle, domain)
+                            if (ok) showRecordForm = false
+                            ok
+                        },
+                    )
+                }
+
+                if (fundingRecords.isEmpty()) {
+                    Text(
+                        text = "No funding allocations logged yet—add a budget or grant source to track spending.",
+                        fontSize = 12.sp,
+                        color = KeptColors.InkMuted,
+                    )
+                } else {
+                    fundingRecords.forEach { rec ->
+                        FundingRecordCard(
+                            record = rec,
+                            canDelete = !rec.isSeedFallback && currentUserId != null && currentUserId == rec.ownerId,
+                            onOpen = {
+                                runCatching {
+                                    context.startActivity(
+                                        Intent(Intent.ACTION_VIEW, Uri.parse(rec.sourceUrl)),
+                                    )
+                                }
+                            },
+                            onDelete = { onDeleteRecord(rec.id) },
+                        )
+                    }
+                }
+
+                HorizontalDivider(color = KeptColors.Hairline)
+
+                // Connected Laws & Policies
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column {
+                        Text(
+                            text = "Laws & policies connected",
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = KeptColors.InkPrimary,
+                        )
+                        Text(
+                            text = "Bills, ordinances, rules, and agreements",
+                            fontSize = 12.sp,
+                            color = KeptColors.InkMuted,
+                        )
+                    }
+                    SmallActionPill(
+                        label = if (showRecordForm && defaultRecordType == StoryRecordType.LAW_POLICY) "Close" else "Add",
+                        isClose = showRecordForm && defaultRecordType == StoryRecordType.LAW_POLICY,
+                        onClick = {
+                            defaultRecordType = StoryRecordType.LAW_POLICY
+                            showRecordForm = !showRecordForm
+                        },
+                    )
+                }
+
+                AnimatedVisibility(visible = showRecordForm && defaultRecordType == StoryRecordType.LAW_POLICY) {
+                    AddStoryRecordForm(
+                        allowedTypes = listOf(StoryRecordType.LAW_POLICY),
+                        initialType = StoryRecordType.LAW_POLICY,
+                        isSignedIn = currentUserId != null,
+                        onSubmit = { type, title, sub, summary, alloc, spent, url, srcTitle, domain ->
+                            val ok = onAddRecord(type, title, sub, summary, alloc, spent, url, srcTitle, domain)
+                            if (ok) showRecordForm = false
+                            ok
+                        },
+                    )
+                }
+
+                if (lawsAndPolicies.isEmpty()) {
+                    Text(
+                        text = "No legislation or policy rules linked yet.",
+                        fontSize = 12.sp,
+                        color = KeptColors.InkMuted,
+                    )
+                } else {
+                    lawsAndPolicies.forEach { rec ->
+                        StoryRecordCard(
+                            record = rec,
+                            canDelete = !rec.isSeedFallback && currentUserId != null && currentUserId == rec.ownerId,
+                            onOpen = {
+                                runCatching {
+                                    context.startActivity(
+                                        Intent(Intent.ACTION_VIEW, Uri.parse(rec.sourceUrl)),
+                                    )
+                                }
+                            },
+                            onDelete = { onDeleteRecord(rec.id) },
+                        )
+                    }
+                }
+            }
+
+            // =====================================================================
+            // TAB 4: EVIDENCE OF PROGRESS OR COMPLETION
+            // =====================================================================
+            if (activeTab == StoryTab.EVIDENCE) {
+                Text(
+                    text = "Evidence of progress & completion",
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = KeptColors.InkPrimary,
+                )
 
                 Button(
                     onClick = { showVerifyForm = !showVerifyForm },
@@ -526,7 +900,6 @@ fun StoryDetailsSheet(
                     )
                 }
 
-                // Community status confirmations
                 verifications.forEach { ver ->
                     EvidenceSourceCard(
                         badgeText = ver.verdict.label,
@@ -548,7 +921,6 @@ fun StoryDetailsSheet(
                     )
                 }
 
-                // Original promise evidence
                 EvidenceSourceCard(
                     badgeText = "Original promise",
                     badgeDot = KeptColors.InkSecondary,
@@ -566,6 +938,500 @@ fun StoryDetailsSheet(
                         }
                     },
                     onDelete = {},
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SmallActionPill(label: String, isClose: Boolean, onClick: () -> Unit) {
+    Surface(
+        shape = RoundedCornerShape(999.dp),
+        color = if (isClose) KeptColors.InputFill else KeptColors.GlassLight,
+        border = BorderStroke(1.dp, KeptColors.Hairline),
+        modifier = Modifier.clickable(onClick = onClick),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Icon(
+                imageVector = if (isClose) Icons.Outlined.Close else Icons.Outlined.Add,
+                contentDescription = null,
+                tint = KeptColors.InkPrimary,
+                modifier = Modifier.size(14.dp),
+            )
+            Text(
+                text = label,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = KeptColors.InkPrimary,
+            )
+        }
+    }
+}
+
+@Composable
+private fun FundingRecordCard(
+    record: StoryRecord,
+    canDelete: Boolean,
+    onOpen: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    val progress = if (record.allocatedUsd > 0L) {
+        (record.spentUsd.toFloat() / record.allocatedUsd.toFloat()).coerceIn(0f, 1f)
+    } else {
+        0f
+    }
+
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = KeptColors.SurfaceElevated,
+        border = BorderStroke(1.dp, KeptColors.Hairline),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onOpen),
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(9.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Payments,
+                        contentDescription = null,
+                        tint = Color(0xFF38BDF8),
+                        modifier = Modifier.size(17.dp),
+                    )
+                    Text(
+                        text = record.subtitle,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color(0xFF38BDF8),
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (canDelete) {
+                        Icon(
+                            imageVector = Icons.Outlined.DeleteOutline,
+                            contentDescription = "Delete funding record",
+                            tint = KeptColors.InkMuted,
+                            modifier = Modifier
+                                .size(17.dp)
+                                .clickable(onClick = onDelete),
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                        contentDescription = "Open budget source",
+                        tint = KeptColors.Accent,
+                        modifier = Modifier.size(15.dp),
+                    )
+                }
+            }
+
+            Text(
+                text = record.title,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold,
+                color = KeptColors.InkPrimary,
+            )
+
+            if (record.allocatedUsd > 0L) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = "Spent ${formatCompactUsd(record.spentUsd)}",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = KeptColors.Accent,
+                        )
+                        Text(
+                            text = "Allocated ${formatCompactUsd(record.allocatedUsd)}",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = KeptColors.InkSecondary,
+                        )
+                    }
+                    LinearProgressIndicator(
+                        progress = { progress },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(7.dp)
+                            .clip(RoundedCornerShape(999.dp)),
+                        color = KeptColors.Accent,
+                        trackColor = KeptColors.Canvas,
+                    )
+                }
+            }
+
+            Text(
+                text = record.summary,
+                fontSize = 12.sp,
+                lineHeight = 18.sp,
+                color = KeptColors.InkSecondary,
+            )
+
+            Text(
+                text = "Source · ${record.sourceDomain} · ${record.sourceTitle}",
+                fontSize = 11.sp,
+                color = KeptColors.InkMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun StoryRecordCard(
+    record: StoryRecord,
+    canDelete: Boolean,
+    onOpen: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    val (icon, accentColor) = when (record.recordType) {
+        StoryRecordType.VIDEO -> Icons.Outlined.PlayCircle to Color(0xFFFB923C)
+        StoryRecordType.STATEMENT -> Icons.Outlined.RecordVoiceOver to Color(0xFF34D399)
+        StoryRecordType.LAW_POLICY -> Icons.Outlined.Balance to Color(0xFF60A5FA)
+        StoryRecordType.FUNDING -> Icons.Outlined.Payments to Color(0xFF38BDF8)
+    }
+
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = KeptColors.SurfaceElevated,
+        border = BorderStroke(1.dp, KeptColors.Hairline),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onOpen),
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(7.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = accentColor.copy(alpha = 0.16f),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = null,
+                            tint = accentColor,
+                            modifier = Modifier.size(13.dp),
+                        )
+                        Text(
+                            text = "${record.recordType.label} · ${record.subtitle}",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = accentColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (canDelete) {
+                        Icon(
+                            imageVector = Icons.Outlined.DeleteOutline,
+                            contentDescription = "Delete record",
+                            tint = KeptColors.InkMuted,
+                            modifier = Modifier
+                                .size(17.dp)
+                                .clickable(onClick = onDelete),
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                        contentDescription = "Open source",
+                        tint = KeptColors.Accent,
+                        modifier = Modifier.size(15.dp),
+                    )
+                }
+            }
+            Text(
+                text = record.title,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold,
+                color = KeptColors.InkPrimary,
+            )
+            Text(
+                text = record.summary,
+                fontSize = 12.sp,
+                lineHeight = 18.sp,
+                color = KeptColors.InkSecondary,
+            )
+            Text(
+                text = "Source · ${record.sourceDomain} · ${record.sourceTitle}",
+                fontSize = 11.sp,
+                color = KeptColors.InkMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AddStoryRecordForm(
+    allowedTypes: List<StoryRecordType>,
+    initialType: StoryRecordType,
+    isSignedIn: Boolean,
+    onSubmit: suspend (
+        recordType: StoryRecordType,
+        title: String,
+        subtitle: String,
+        summary: String,
+        allocatedUsd: Long,
+        spentUsd: Long,
+        sourceUrl: String,
+        sourceTitle: String,
+        sourceDomain: String,
+    ) -> Boolean,
+) {
+    val scope = rememberCoroutineScope()
+    var recordType by remember(initialType) { mutableStateOf(initialType) }
+    var title by remember { mutableStateOf("") }
+    var subtitle by remember { mutableStateOf("") }
+    var summary by remember { mutableStateOf("") }
+    var allocatedInput by remember { mutableStateOf("") }
+    var spentInput by remember { mutableStateOf("") }
+    var sourceUrl by remember { mutableStateOf("") }
+    var sourceTitle by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    var submitting by remember { mutableStateOf(false) }
+
+    val urlCheck = remember(sourceUrl) { if (sourceUrl.isBlank()) null else validateSourceUrl(sourceUrl) }
+
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = KeptColors.InputFill,
+        border = BorderStroke(1.dp, KeptColors.Hairline),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(
+                text = "Add ${recordType.label.lowercase()} record",
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold,
+                color = KeptColors.InkPrimary,
+            )
+
+            if (allowedTypes.size > 1) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    allowedTypes.forEach { t ->
+                        val selected = recordType == t
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = if (selected) KeptColors.InkPrimary else KeptColors.Canvas,
+                            border = BorderStroke(
+                                1.dp,
+                                if (selected) Color.Transparent else KeptColors.Hairline,
+                            ),
+                            modifier = Modifier.clickable { recordType = t },
+                        ) {
+                            Text(
+                                text = t.label,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (selected) KeptColors.Canvas else KeptColors.InkSecondary,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            )
+                        }
+                    }
+                }
+            }
+
+            OutlinedTextField(
+                value = title,
+                onValueChange = { if (it.length <= 140) title = it },
+                label = { Text("Title *") },
+                placeholder = {
+                    Text(
+                        when (recordType) {
+                            StoryRecordType.FUNDING -> "e.g., FY2026 Transit Capital Bond"
+                            StoryRecordType.LAW_POLICY -> "e.g., City Ordinance 2025-14"
+                            StoryRecordType.VIDEO -> "e.g., Mayor Press Conference Clip"
+                            StoryRecordType.STATEMENT -> "e.g., Official Campaign Pledge"
+                        },
+                    )
+                },
+                singleLine = true,
+                shape = RoundedCornerShape(12.dp),
+                colors = keptFieldColors(),
+                modifier = Modifier.fillMaxWidth(),
+            )
+
+            OutlinedTextField(
+                value = subtitle,
+                onValueChange = { if (it.length <= 120) subtitle = it },
+                label = { Text("Status / Tag *") },
+                placeholder = {
+                    Text(
+                        when (recordType) {
+                            StoryRecordType.FUNDING -> "e.g., Municipal Bond · FY25–FY27"
+                            StoryRecordType.LAW_POLICY -> "e.g., Enacted · City Council"
+                            else -> "e.g., Official Briefing · Mar 2026"
+                        },
+                    )
+                },
+                singleLine = true,
+                shape = RoundedCornerShape(12.dp),
+                colors = keptFieldColors(),
+                modifier = Modifier.fillMaxWidth(),
+            )
+
+            if (recordType == StoryRecordType.FUNDING) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    OutlinedTextField(
+                        value = allocatedInput,
+                        onValueChange = { allocatedInput = it.filter { ch -> ch.isDigit() }.take(13) },
+                        label = { Text("Allocated (USD)") },
+                        placeholder = { Text("15000000") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = keptFieldColors(),
+                        modifier = Modifier.weight(1f),
+                    )
+                    OutlinedTextField(
+                        value = spentInput,
+                        onValueChange = { spentInput = it.filter { ch -> ch.isDigit() }.take(13) },
+                        label = { Text("Spent (USD)") },
+                        placeholder = { Text("8200000") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = keptFieldColors(),
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+
+            OutlinedTextField(
+                value = summary,
+                onValueChange = { if (it.length <= 400) summary = it },
+                label = { Text("Summary *") },
+                placeholder = { Text("Factual overview of what this document, video, or budget covers") },
+                minLines = 2,
+                maxLines = 4,
+                shape = RoundedCornerShape(12.dp),
+                colors = keptFieldColors(),
+                modifier = Modifier.fillMaxWidth(),
+            )
+
+            OutlinedTextField(
+                value = sourceUrl,
+                onValueChange = { sourceUrl = it },
+                label = { Text("Primary source URL *") },
+                placeholder = { Text("https://official.gov/document-or-video") },
+                leadingIcon = { Icon(Icons.Outlined.Link, contentDescription = null) },
+                singleLine = true,
+                shape = RoundedCornerShape(12.dp),
+                colors = keptFieldColors(),
+                modifier = Modifier.fillMaxWidth(),
+            )
+
+            UrlValidationHint(urlCheck)
+
+            OutlinedTextField(
+                value = sourceTitle,
+                onValueChange = { if (it.length <= 140) sourceTitle = it },
+                label = { Text("Source title *") },
+                placeholder = { Text("e.g., Official City Budget PDF") },
+                singleLine = true,
+                shape = RoundedCornerShape(12.dp),
+                colors = keptFieldColors(),
+                modifier = Modifier.fillMaxWidth(),
+            )
+
+            error?.let { Text(text = it, fontSize = 12.sp, color = KeptColors.ErrorRed) }
+
+            Button(
+                enabled = !submitting,
+                onClick = {
+                    val cleanTitle = title.trim()
+                    val cleanSub = subtitle.trim()
+                    val cleanSum = summary.trim()
+                    val cleanSrcTitle = sourceTitle.trim()
+                    val validated = validateSourceUrl(sourceUrl)
+                    val alloc = allocatedInput.toLongOrNull() ?: 0L
+                    val spent = spentInput.toLongOrNull() ?: 0L
+                    when {
+                        cleanTitle.length < 5 -> error = "Enter a title (5–140 chars)."
+                        cleanSub.length < 2 -> error = "Enter a brief tag or status (2–120 chars)."
+                        cleanSum.length < 10 -> error = "Add a factual summary (10–400 chars)."
+                        validated !is UrlValidation.Valid -> error = (validated as UrlValidation.Invalid).error
+                        cleanSrcTitle.length < 3 -> error = "Enter a source title (3–140 chars)."
+                        else -> {
+                            error = null
+                            submitting = true
+                            scope.launch {
+                                val ok = onSubmit(
+                                    recordType,
+                                    cleanTitle,
+                                    cleanSub,
+                                    cleanSum,
+                                    alloc,
+                                    spent,
+                                    validated.url,
+                                    cleanSrcTitle,
+                                    validated.domain,
+                                )
+                                submitting = false
+                                if (ok) {
+                                    title = ""
+                                    subtitle = ""
+                                    summary = ""
+                                    allocatedInput = ""
+                                    spentInput = ""
+                                    sourceUrl = ""
+                                    sourceTitle = ""
+                                }
+                            }
+                        }
+                    }
+                },
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = KeptColors.Accent,
+                    contentColor = KeptColors.AccentInk,
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(44.dp),
+            ) {
+                Text(
+                    text = if (submitting) "Saving…" else if (isSignedIn) "Save record" else "Sign in with Google & save",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 13.sp,
                 )
             }
         }
@@ -652,7 +1518,7 @@ private fun ActorRoleCard(
 
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                    contentDescription = "Open profile",
+                    contentDescription = "Open profile & relationship map",
                     tint = KeptColors.InkMuted,
                     modifier = Modifier.size(20.dp),
                 )
@@ -717,7 +1583,6 @@ private fun TimelineNodeRow(
             .height(IntrinsicSize.Min),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        // Vertical track + dot
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier.width(18.dp),
@@ -739,7 +1604,6 @@ private fun TimelineNodeRow(
             }
         }
 
-        // Milestone content
         Column(
             modifier = Modifier
                 .weight(1f)
