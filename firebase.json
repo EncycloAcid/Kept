@@ -1,0 +1,8 @@
+{
+  "firestore": [
+    {
+      "database": "kept-db",
+      "rules": "firestore.rules"
+    }
+  ]
+}
