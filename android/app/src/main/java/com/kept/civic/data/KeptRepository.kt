@@ -5,6 +5,7 @@ import com.google.firebase.app
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.ListenerRegistration
+import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.firestore
 import com.kept.civic.BuildConfig
 import com.kept.civic.model.ActorRoleType
@@ -494,8 +495,29 @@ class KeptRepository {
         db.collection("investigations").document(investigationId).delete().await()
     }
 
+    // Firestore has no cascading deletes, so the promise and everything attached to it go in
+    // one batched write: all of it is removed, or none of it is. The security rules let an owner
+    // delete other people's items only inside a write that also deletes their own promise, so
+    // nobody can quietly remove evidence from a promise that stays up.
     suspend fun deletePromise(promiseId: String) {
-        db.collection("promises").document(promiseId).delete().await()
+        val attached = PROMISE_CHILD_COLLECTIONS.flatMap { name ->
+            db.collection(name)
+                .whereEqualTo("promiseId", promiseId)
+                .whereEqualTo("isPublic", true)
+                .get(Source.SERVER)
+                .await()
+                .documents
+                .map { it.reference }
+        }
+        if (attached.size + 1 > MAX_BATCH_WRITES) {
+            throw IllegalStateException(
+                "This promise has too many attached items to delete from the app.",
+            )
+        }
+        val batch = db.batch()
+        attached.forEach { batch.delete(it) }
+        batch.delete(db.collection("promises").document(promiseId))
+        batch.commit().await()
     }
 
     suspend fun deleteVerification(verificationId: String) {
@@ -600,3 +622,16 @@ class KeptRepository {
         }
     }
 }
+
+// Collections whose documents belong to one promise through their promiseId field.
+private val PROMISE_CHILD_COLLECTIONS = listOf(
+    "verifications",
+    "endorsements",
+    "story_actors",
+    "story_events",
+    "story_records",
+    "investigations",
+)
+
+// Firestore allows at most 500 writes in one batch.
+private const val MAX_BATCH_WRITES = 500

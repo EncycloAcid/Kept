@@ -2382,7 +2382,8 @@ private fun InlineVerifyForm(
     ) -> Boolean,
 ) {
     val scope = rememberCoroutineScope()
-    var verdict by remember { mutableStateOf(PromiseStatus.KEPT) }
+    // No verdict is preselected, so the form doesn't nudge people toward any outcome.
+    var verdict by remember { mutableStateOf<PromiseStatus?>(null) }
     var sourceUrl by remember { mutableStateOf("") }
     var sourceTitle by remember { mutableStateOf("") }
     var note by remember { mutableStateOf("") }
@@ -2489,10 +2490,12 @@ private fun InlineVerifyForm(
             Button(
                 enabled = !submitting,
                 onClick = {
+                    val chosenVerdict = verdict
                     val validated = validateSourceUrl(sourceUrl)
                     val cleanTitle = sourceTitle.trim()
                     val cleanNote = note.trim()
                     when {
+                        chosenVerdict == null -> error = "Choose what this source shows: Kept, In Progress, Broken, or Pending."
                         validated !is UrlValidation.Valid -> error = (validated as UrlValidation.Invalid).error
                         cleanTitle.length < 3 -> error = "Enter a brief source title (3–140 chars)."
                         cleanNote.length < 10 -> error = "Summarize the evidence (10–500 chars)."
@@ -2501,7 +2504,7 @@ private fun InlineVerifyForm(
                             submitting = true
                             scope.launch {
                                 val ok = onSubmit(
-                                    verdict,
+                                    chosenVerdict,
                                     validated.url,
                                     cleanTitle,
                                     validated.domain,
@@ -2509,6 +2512,7 @@ private fun InlineVerifyForm(
                                 )
                                 submitting = false
                                 if (ok) {
+                                    verdict = null
                                     sourceUrl = ""
                                     sourceTitle = ""
                                     note = ""

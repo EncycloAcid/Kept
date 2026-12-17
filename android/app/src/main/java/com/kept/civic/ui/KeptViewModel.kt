@@ -930,7 +930,7 @@ class KeptViewModel(
         viewModelScope.launch {
             try {
                 repo.deletePromise(promiseId)
-                showMessage("Promise removed")
+                showMessage("Promise removed, along with its evidence and story details")
             } catch (err: Exception) {
                 showMessage(err.localizedMessage ?: "Could not delete promise.")
             }

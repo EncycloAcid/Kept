@@ -92,7 +92,8 @@ fun SourcesBottomSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     var showForm by remember(promise.id, initialShowForm) { mutableStateOf(initialShowForm) }
-    var verdict by remember(promise.id) { mutableStateOf(PromiseStatus.KEPT) }
+    // No verdict is preselected, so the form doesn't nudge people toward any outcome.
+    var verdict by remember(promise.id) { mutableStateOf<PromiseStatus?>(null) }
     var sourceUrl by remember(promise.id) { mutableStateOf("") }
     var sourceTitle by remember(promise.id) { mutableStateOf("") }
     var note by remember(promise.id) { mutableStateOf("") }
@@ -343,6 +344,11 @@ fun SourcesBottomSheet(
                     Button(
                         enabled = !submitting,
                         onClick = {
+                            val chosenVerdict = verdict
+                            if (chosenVerdict == null) {
+                                error = "Choose what this source shows: Kept, In Progress, Broken, or Pending."
+                                return@Button
+                            }
                             val validated = validateSourceUrl(sourceUrl)
                             if (validated !is UrlValidation.Valid) {
                                 error = (validated as UrlValidation.Invalid).error
@@ -362,7 +368,7 @@ fun SourcesBottomSheet(
                             submitting = true
                             scope.launch {
                                 val ok = onSubmitVerification(
-                                    verdict,
+                                    chosenVerdict,
                                     validated.url,
                                     cleanTitle,
                                     validated.domain,
@@ -370,6 +376,7 @@ fun SourcesBottomSheet(
                                 )
                                 submitting = false
                                 if (ok) {
+                                    verdict = null
                                     sourceUrl = ""
                                     sourceTitle = ""
                                     note = ""

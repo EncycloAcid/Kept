@@ -32,13 +32,15 @@ rules_version = '2';
 //   create: authenticated user with ownerId == request.auth.uid, isPublic == true, strict schema & URL/domain checks,
 //           and parent promise must exist and be public (for child collections)
 //   update: owner only with immutable ownership/FK/timestamp fields locked (and append-only revisionNotes for investigations)
-//   delete: owner only
+//   delete: owner only; for child collections, also the promise's owner, but only inside the same batched
+//           write that deletes the promise (so a promise is removed with everything attached to it, and an
+//           owner cannot remove other people's evidence from a promise that stays up)
 // - endorsements:
 //   get, list: public when resource.data.isPublic == true (no PII)
 //   create: authenticated user with endorsementId == promiseId + '_' + request.auth.uid, ownerId == request.auth.uid,
 //           isPublic == true, parent promise public, strict schema
 //   update: denied (immutable toggle)
-//   delete: owner only
+//   delete: owner only, or the promise's owner inside the batched write that deletes the promise
 
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -75,6 +77,15 @@ service cloud.firestore {
     function isPublicPromise(promiseId) {
       return exists(/databases/$(database)/documents/promises/$(promiseId))
         && get(/databases/$(database)/documents/promises/$(promiseId)).data.get('isPublic', false) == true;
+    }
+
+    // True only when the signed-in user owns this promise and the same batched write deletes it.
+    function isDeletingOwnPromise(promiseId) {
+      return isAuthenticated()
+        && promiseId is string
+        && promiseId.matches("^[a-zA-Z0-9_-]+$")
+        && get(/databases/$(database)/documents/promises/$(promiseId)).data.ownerId == request.auth.uid
+        && !existsAfter(/databases/$(database)/documents/promises/$(promiseId));
     }
 
     function isValidStatus(status) {
@@ -368,7 +379,8 @@ service cloud.firestore {
       allow update: if isOwner(resource.data.ownerId)
         && isValidVerification(request.resource.data)
         && areImmutableFieldsUnchanged(['promiseId', 'ownerId', 'authorName', 'isPublic', 'createdAt']);
-      allow delete: if isOwner(resource.data.ownerId);
+      allow delete: if isOwner(resource.data.ownerId)
+        || isDeletingOwnPromise(resource.data.promiseId);
     }
 
     match /endorsements/{endorsementId} {
@@ -380,7 +392,8 @@ service cloud.firestore {
         && endorsementId == request.resource.data.promiseId + '_' + request.auth.uid
         && isPublicPromise(request.resource.data.promiseId);
       allow update: if false;
-      allow delete: if isOwner(resource.data.ownerId);
+      allow delete: if isOwner(resource.data.ownerId)
+        || isDeletingOwnPromise(resource.data.promiseId);
     }
 
     match /story_actors/{actorId} {
@@ -393,7 +406,8 @@ service cloud.firestore {
       allow update: if isOwner(resource.data.ownerId)
         && isValidStoryActor(request.resource.data)
         && areImmutableFieldsUnchanged(['promiseId', 'ownerId', 'authorName', 'isPublic', 'createdAt']);
-      allow delete: if isOwner(resource.data.ownerId);
+      allow delete: if isOwner(resource.data.ownerId)
+        || isDeletingOwnPromise(resource.data.promiseId);
     }
 
     match /story_events/{eventId} {
@@ -406,7 +420,8 @@ service cloud.firestore {
       allow update: if isOwner(resource.data.ownerId)
         && isValidStoryEvent(request.resource.data)
         && areImmutableFieldsUnchanged(['promiseId', 'ownerId', 'authorName', 'isPublic', 'createdAt']);
-      allow delete: if isOwner(resource.data.ownerId);
+      allow delete: if isOwner(resource.data.ownerId)
+        || isDeletingOwnPromise(resource.data.promiseId);
     }
 
     match /story_records/{recordId} {
@@ -419,7 +434,8 @@ service cloud.firestore {
       allow update: if isOwner(resource.data.ownerId)
         && isValidStoryRecord(request.resource.data)
         && areImmutableFieldsUnchanged(['promiseId', 'ownerId', 'authorName', 'isPublic', 'createdAt']);
-      allow delete: if isOwner(resource.data.ownerId);
+      allow delete: if isOwner(resource.data.ownerId)
+        || isDeletingOwnPromise(resource.data.promiseId);
     }
 
     match /investigations/{investigationId} {
@@ -448,7 +464,8 @@ service cloud.firestore {
         && request.resource.data.revisionNotes[request.resource.data.revisionNotes.size() - 1] is string
         && request.resource.data.revisionNotes[request.resource.data.revisionNotes.size() - 1].size() >= 5
         && request.resource.data.revisionNotes[request.resource.data.revisionNotes.size() - 1].size() <= 240;
-      allow delete: if isOwner(resource.data.ownerId);
+      allow delete: if isOwner(resource.data.ownerId)
+        || isDeletingOwnPromise(resource.data.promiseId);
     }
 
     match /politician_records/{recordId} {
