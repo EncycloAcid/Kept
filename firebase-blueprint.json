@@ -134,6 +134,31 @@
         "promiseId", "ownerId", "authorName", "recordType", "title", "subtitle", "summary",
         "allocatedUsd", "spentUsd", "sourceUrl", "sourceTitle", "sourceDomain", "isPublic", "createdAt"
       ]
+    },
+    "PoliticianRecord": {
+      "title": "Factual Politician Profile Record",
+      "description": "Source-backed voting/legislative record, public statement, office history, or policy position for an official or organization.",
+      "type": "object",
+      "properties": {
+        "actorName": { "type": "string", "maxLength": 100 },
+        "actorKey": { "type": "string", "maxLength": 100 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "authorName": { "type": "string", "maxLength": 80 },
+        "entryType": { "type": "string", "pattern": "^(vote_record|public_statement|office_history|position)$" },
+        "title": { "type": "string", "maxLength": 140 },
+        "metaLabel": { "type": "string", "maxLength": 100 },
+        "summary": { "type": "string", "maxLength": 400 },
+        "sourceUrl": { "type": "string", "maxLength": 500, "pattern": "^https?://[^\\s]+$" },
+        "sourceTitle": { "type": "string", "maxLength": 140 },
+        "sourceDomain": { "type": "string", "maxLength": 100 },
+        "isPublic": { "type": "boolean" },
+        "createdAt": { "type": "string", "maxLength": 35 }
+      },
+      "required": [
+        "actorName", "actorKey", "ownerId", "authorName", "entryType",
+        "title", "metaLabel", "summary", "sourceUrl", "sourceTitle", "sourceDomain",
+        "isPublic", "createdAt"
+      ]
     }
   },
   "firestore": {
@@ -142,6 +167,7 @@
     "/endorsements/{endorsementId}": { "schema": "Endorsement", "description": "Per-user bookmark/endorsement records." },
     "/story_actors/{actorId}": { "schema": "StoryActor", "description": "People and organizations involved behind each promise." },
     "/story_events/{eventId}": { "schema": "StoryEvent", "description": "Chronological timeline milestones behind each promise." },
-    "/story_records/{recordId}": { "schema": "StoryRecord", "description": "Statements, videos, connected laws/policies, and funding allocations/spending." }
+    "/story_records/{recordId}": { "schema": "StoryRecord", "description": "Statements, videos, connected laws/policies, and funding allocations/spending." },
+    "/politician_records/{recordId}": { "schema": "PoliticianRecord", "description": "Factual voting/legislative records, offices held, positions, and public statements." }
   }
 }

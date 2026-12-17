@@ -12,6 +12,8 @@ import com.kept.civic.model.BackdropKey
 import com.kept.civic.model.CivicPromise
 import com.kept.civic.model.OfficialRole
 import com.kept.civic.model.PolicyCategory
+import com.kept.civic.model.PoliticianRecord
+import com.kept.civic.model.PoliticianRecordType
 import com.kept.civic.model.PromiseStatus
 import com.kept.civic.model.SourceVerification
 import com.kept.civic.model.StoryActor
@@ -23,6 +25,7 @@ import com.kept.civic.model.publicAuthorName
 import kotlinx.coroutines.tasks.await
 import java.time.Instant
 import java.time.temporal.ChronoUnit
+import java.util.Locale
 
 data class PromiseEndorsement(
     val id: String,
@@ -398,6 +401,70 @@ class KeptRepository {
 
     suspend fun deleteStoryRecord(recordId: String) {
         db.collection("story_records").document(recordId).delete().await()
+    }
+
+    fun observePublicPoliticianRecords(
+        onUpdate: (List<PoliticianRecord>) -> Unit,
+    ): ListenerRegistration {
+        return db.collection("politician_records")
+            .whereEqualTo("isPublic", true)
+            .addSnapshotListener { snap, err ->
+                if (err != null) return@addSnapshotListener
+                val list = snap?.documents.orEmpty().map { doc ->
+                    val actorName = doc.getString("actorName").orEmpty()
+                    PoliticianRecord(
+                        id = doc.id,
+                        actorName = actorName,
+                        actorKey = doc.getString("actorKey") ?: actorName.trim().lowercase(Locale.US),
+                        ownerId = doc.getString("ownerId").orEmpty(),
+                        authorName = doc.getString("authorName") ?: "Civic Contributor",
+                        entryType = PoliticianRecordType.fromValue(doc.getString("entryType")),
+                        title = doc.getString("title").orEmpty(),
+                        metaLabel = doc.getString("metaLabel").orEmpty(),
+                        summary = doc.getString("summary").orEmpty(),
+                        sourceUrl = doc.getString("sourceUrl").orEmpty(),
+                        sourceTitle = doc.getString("sourceTitle").orEmpty(),
+                        sourceDomain = doc.getString("sourceDomain").orEmpty(),
+                        isPublic = doc.getBoolean("isPublic") ?: true,
+                        createdAt = doc.getString("createdAt").orEmpty(),
+                    )
+                }
+                onUpdate(list)
+            }
+    }
+
+    suspend fun createPoliticianRecord(
+        user: FirebaseUser,
+        actorName: String,
+        entryType: PoliticianRecordType,
+        title: String,
+        metaLabel: String,
+        summary: String,
+        sourceUrl: String,
+        sourceTitle: String,
+        sourceDomain: String,
+    ) {
+        val cleanName = actorName.trim()
+        val payload = hashMapOf(
+            "actorName" to cleanName,
+            "actorKey" to cleanName.lowercase(Locale.US),
+            "ownerId" to user.uid,
+            "authorName" to publicAuthorName(user.displayName),
+            "entryType" to entryType.value,
+            "title" to title,
+            "metaLabel" to metaLabel,
+            "summary" to summary,
+            "sourceUrl" to sourceUrl,
+            "sourceTitle" to sourceTitle,
+            "sourceDomain" to sourceDomain,
+            "isPublic" to true,
+            "createdAt" to nowIsoMillis(),
+        )
+        db.collection("politician_records").add(payload).await()
+    }
+
+    suspend fun deletePoliticianRecord(recordId: String) {
+        db.collection("politician_records").document(recordId).delete().await()
     }
 
     suspend fun toggleEndorsement(

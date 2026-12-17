@@ -35,11 +35,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Login
 import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material3.Button
@@ -263,7 +266,7 @@ private fun KeptAndroidApp(
                                 }
                                 context.startActivity(Intent.createChooser(sendIntent, "Share Promise"))
                             },
-                            onShuffle = { vm.shuffleFeed() },
+                            onShuffle = { vm.randomizeDiscovery(item.id) },
                             onDelete = { vm.deletePromise(item.id) },
                         )
                     }
@@ -315,6 +318,35 @@ private fun KeptAndroidApp(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
+                        // Dedicated Randomize Discovery Pill
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = KeptColors.AccentSoft,
+                            border = BorderStroke(1.dp, KeptColors.Accent.copy(alpha = 0.45f)),
+                            modifier = Modifier
+                                .height(36.dp)
+                                .clickable { vm.randomizeDiscovery(activePromise?.id) },
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 11.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.AutoAwesome,
+                                    contentDescription = "Randomize story",
+                                    tint = KeptColors.Accent,
+                                    modifier = Modifier.size(15.dp),
+                                )
+                                Text(
+                                    text = "Randomize",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = KeptColors.InkPrimary,
+                                )
+                            }
+                        }
+
                         Surface(
                             modifier = Modifier
                                 .size(36.dp)
@@ -458,9 +490,74 @@ private fun KeptAndroidApp(
                         }
                     }
                 }
+
+                // Animated Unexpected Discovery Context Banner
+                val highlight = state.discoveryHighlight
+                AnimatedVisibility(
+                    visible = highlight != null && activePromise?.id == highlight.promiseId,
+                ) {
+                    highlight?.let { disc ->
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = Color(0xDD111820),
+                            border = BorderStroke(1.dp, KeptColors.Accent.copy(alpha = 0.55f)),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(9.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.AutoAwesome,
+                                    contentDescription = null,
+                                    tint = KeptColors.Accent,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Discovered · ${disc.badge}",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = KeptColors.Accent,
+                                    )
+                                    Text(
+                                        text = disc.subtitle,
+                                        fontSize = 12.sp,
+                                        color = KeptColors.InkPrimary,
+                                        maxLines = 1,
+                                    )
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = KeptColors.GlassLight,
+                                    modifier = Modifier.clickable {
+                                        vm.randomizeDiscovery(activePromise?.id)
+                                    },
+                                ) {
+                                    Text(
+                                        text = "Roll",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = KeptColors.InkPrimary,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                    )
+                                }
+                                Icon(
+                                    imageVector = Icons.Outlined.Close,
+                                    contentDescription = "Dismiss discovery banner",
+                                    tint = KeptColors.InkMuted,
+                                    modifier = Modifier
+                                        .size(16.dp)
+                                        .clickable { vm.dismissDiscoveryBanner() },
+                                )
+                            }
+                        }
+                    }
+                }
             }
 
-            // Sleek Modern Bottom Navigation Bar
+            // Sleek Modern Bottom Navigation Bar (Feed, Randomize, +, Story, Saved)
             Surface(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -472,7 +569,7 @@ private fun KeptAndroidApp(
                     modifier = Modifier
                         .fillMaxWidth()
                         .navigationBarsPadding()
-                        .padding(horizontal = 16.dp, vertical = 9.dp),
+                        .padding(horizontal = 10.dp, vertical = 9.dp),
                     horizontalArrangement = Arrangement.SpaceAround,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -487,20 +584,15 @@ private fun KeptAndroidApp(
                         onClick = { vm.setRoleFilter(RoleFilter.ALL) },
                     )
                     ModernDockItem(
-                        icon = Icons.Outlined.Groups,
-                        label = "Story",
-                        active = false,
-                        enabled = activePromise != null,
-                        onClick = {
-                            activePromise?.let {
-                                storyPromiseId = it.id
-                                storyVerifyMode = false
-                            }
-                        },
+                        icon = Icons.Outlined.AutoAwesome,
+                        label = "Random",
+                        active = state.discoveryHighlight != null,
+                        enabled = state.allPromises.isNotEmpty(),
+                        onClick = { vm.randomizeDiscovery(activePromise?.id) },
                     )
                     Surface(
                         modifier = Modifier
-                            .width(52.dp)
+                            .width(48.dp)
                             .height(38.dp)
                             .clickable { postSheetOpen = true },
                         shape = RoundedCornerShape(14.dp),
@@ -515,6 +607,18 @@ private fun KeptAndroidApp(
                             )
                         }
                     }
+                    ModernDockItem(
+                        icon = Icons.Outlined.Groups,
+                        label = "Story",
+                        active = false,
+                        enabled = activePromise != null,
+                        onClick = {
+                            activePromise?.let {
+                                storyPromiseId = it.id
+                                storyVerifyMode = false
+                            }
+                        },
+                    )
                     ModernDockItem(
                         icon = if (state.roleFilter == RoleFilter.SAVED) {
                             Icons.Rounded.Bookmark
@@ -613,12 +717,16 @@ private fun KeptAndroidApp(
         )
     }
 
-    // Clickable Person / Organization Profile & Political Relationship Map Sheet
+    // Factual Politician / Organization Profile & Relationship Map Sheet
     profileActorName?.let { actorName ->
         ActorProfileSheet(
             actorName = actorName,
+            bio = state.bioForActor(actorName),
             involvements = state.involvementsForActorName(actorName),
             relationshipEdges = state.relationshipEdgesForActor(actorName),
+            politicianRecords = state.politicianRecordsForActor(actorName),
+            storyStatements = state.storyStatementsForActor(actorName),
+            currentUserId = state.user?.uid,
             onDismiss = { profileActorName = null },
             onExploreActor = { nextActorName ->
                 profileActorName = nextActorName
@@ -627,6 +735,20 @@ private fun KeptAndroidApp(
                 profileActorName = null
                 vm.jumpToPromise(targetPromiseId)
             },
+            onAddPoliticianRecord = { entryType, title, meta, summary, url, srcTitle, domain ->
+                vm.addPoliticianRecord(
+                    activity = activity,
+                    actorName = actorName,
+                    entryType = entryType,
+                    title = title,
+                    metaLabel = meta,
+                    summary = summary,
+                    sourceUrl = url,
+                    sourceTitle = srcTitle,
+                    sourceDomain = domain,
+                )
+            },
+            onDeletePoliticianRecord = { recId -> vm.deletePoliticianRecord(recId) },
         )
     }
 

@@ -251,6 +251,61 @@ data class RelatedStoryLink(
     val connectionReason: String,
 )
 
+enum class PoliticianRecordType(val value: String, val label: String) {
+    VOTE_RECORD("vote_record", "Voting & legislative record"),
+    PUBLIC_STATEMENT("public_statement", "Public statement"),
+    OFFICE_HISTORY("office_history", "Office held"),
+    POSITION("position", "Policy position");
+
+    companion object {
+        fun fromValue(v: String?): PoliticianRecordType =
+            entries.firstOrNull { it.value == v } ?: VOTE_RECORD
+    }
+}
+
+data class OfficeTerm(
+    val title: String,
+    val period: String,
+    val isCurrent: Boolean,
+)
+
+data class PoliticianBio(
+    val actorName: String,
+    val party: String,
+    val jurisdiction: String,
+    val currentOffice: String,
+    val biography: String,
+    val positions: List<String>,
+    val offices: List<OfficeTerm>,
+    val sourceUrl: String,
+    val sourceTitle: String,
+    val sourceDomain: String,
+)
+
+data class PoliticianRecord(
+    val id: String,
+    val actorName: String,
+    val actorKey: String,
+    val ownerId: String,
+    val authorName: String,
+    val entryType: PoliticianRecordType,
+    val title: String,
+    val metaLabel: String,
+    val summary: String,
+    val sourceUrl: String,
+    val sourceTitle: String,
+    val sourceDomain: String,
+    val isPublic: Boolean,
+    val createdAt: String,
+    val isSeedFallback: Boolean = false,
+)
+
+data class DiscoveryHighlight(
+    val promiseId: String,
+    val badge: String,
+    val subtitle: String,
+)
+
 sealed interface UrlValidation {
     data class Valid(val url: String, val domain: String) : UrlValidation
     data class Invalid(val error: String) : UrlValidation

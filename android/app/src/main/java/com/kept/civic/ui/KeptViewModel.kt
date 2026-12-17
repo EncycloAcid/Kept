@@ -9,14 +9,19 @@ import com.google.firebase.auth.OAuthProvider
 import com.google.firebase.firestore.ListenerRegistration
 import com.kept.civic.data.KeptRepository
 import com.kept.civic.data.PromiseEndorsement
+import com.kept.civic.data.SeedPoliticianCatalog
 import com.kept.civic.data.SeedStoryCatalog
 import com.kept.civic.model.ActorInvolvement
 import com.kept.civic.model.ActorRoleType
 import com.kept.civic.model.BackdropKey
 import com.kept.civic.model.CivicPromise
+import com.kept.civic.model.DiscoveryHighlight
 import com.kept.civic.model.GraphNodeKind
 import com.kept.civic.model.OfficialRole
 import com.kept.civic.model.PolicyCategory
+import com.kept.civic.model.PoliticianBio
+import com.kept.civic.model.PoliticianRecord
+import com.kept.civic.model.PoliticianRecordType
 import com.kept.civic.model.PromiseStatus
 import com.kept.civic.model.RelatedStoryLink
 import com.kept.civic.model.RelationshipEdge
@@ -47,10 +52,12 @@ data class KeptUiState(
     val firestoreActors: List<StoryActor> = emptyList(),
     val firestoreEvents: List<StoryEvent> = emptyList(),
     val firestoreRecords: List<StoryRecord> = emptyList(),
+    val firestorePoliticianRecords: List<PoliticianRecord> = emptyList(),
     val roleFilter: RoleFilter = RoleFilter.ALL,
     val statusFilter: StatusFilter = StatusFilter.ALL,
     val endorsingPromiseId: String? = null,
     val jumpTargetPromiseId: String? = null,
+    val discoveryHighlight: DiscoveryHighlight? = null,
     val shuffleVersion: Int = 0,
     val snackbarMessage: String? = null,
 ) {
@@ -116,6 +123,24 @@ data class KeptUiState(
         return verificationsByPromise[promise.id]?.firstOrNull()?.verdict ?: promise.status
     }
 
+    fun bioForActor(actorName: String): PoliticianBio? = SeedPoliticianCatalog.bioFor(actorName)
+
+    fun politicianRecordsForActor(actorName: String): List<PoliticianRecord> {
+        val key = actorName.trim().lowercase(Locale.US)
+        val seeded = SeedPoliticianCatalog.records.filter { it.actorKey == key }
+        val live = firestorePoliticianRecords.filter { it.actorKey == key }
+        return (live + seeded).sortedByDescending { it.createdAt }
+    }
+
+    fun storyStatementsForActor(actorName: String): List<StoryRecord> {
+        val promiseIds = involvementsForActorName(actorName).map { it.promise.id }.toSet()
+        return promiseIds.flatMap { pid ->
+            recordsForPromise(pid).filter {
+                it.recordType == StoryRecordType.STATEMENT || it.recordType == StoryRecordType.VIDEO
+            }
+        }
+    }
+
     fun involvementsForActorName(actorName: String): List<ActorInvolvement> {
         val target = actorName.trim().lowercase(Locale.US)
         val promisesById = allPromises.associateBy { it.id }
@@ -132,11 +157,6 @@ data class KeptUiState(
             .distinctBy { "${it.promise.id}:${it.actor.roleType.value}" }
     }
 
-    /**
-     * Builds the documented Political Relationship Map around a chosen person or organization,
-     * connecting them to co-involved officials, councils, departments, organizations, and
-     * promises/projects with cited sources.
-     */
     fun relationshipEdgesForActor(actorName: String): List<RelationshipEdge> {
         val normalizedCenter = actorName.trim().lowercase(Locale.US)
         val involvements = involvementsForActorName(actorName)
@@ -145,7 +165,6 @@ data class KeptUiState(
         val edges = mutableListOf<RelationshipEdge>()
         val seenKeys = mutableSetOf<String>()
 
-        // 1. Connect to every Promise / Project this actor is involved in
         for (inv in involvements) {
             val promiseKey = "promise:${inv.promise.id}"
             if (seenKeys.add(promiseKey)) {
@@ -163,7 +182,6 @@ data class KeptUiState(
                 )
             }
 
-            // 2. Connect to every co-involved Person / Council / Department / Organization on the same story
             val coActors = actorsForPromise(inv.promise.id)
                 .filter { it.name.trim().lowercase(Locale.US) != normalizedCenter }
             for (co in coActors) {
@@ -196,7 +214,6 @@ data class KeptUiState(
         return edges
     }
 
-    /** Finds related stories connected via shared actors, same policy category, or same location. */
     fun relatedStoriesFor(promise: CivicPromise): List<RelatedStoryLink> {
         val currentActorNames = actorsForPromise(promise.id)
             .map { it.name.trim().lowercase(Locale.US) }
@@ -225,6 +242,28 @@ data class KeptUiState(
                 )
             }
             .take(5)
+    }
+
+    fun discoveryHighlightFor(promise: CivicPromise): DiscoveryHighlight {
+        val status = effectiveStatusFor(promise)
+        val earliestEvent = eventsForPromise(promise.id).firstOrNull()
+        val (badge, subtitle) = when {
+            promise.officialRole == OfficialRole.PRESIDENT ->
+                "Federal commitment" to "National policy pledge · ${promise.location}"
+            status == PromiseStatus.BROKEN ->
+                "Missed target" to "Tracked since ${earliestEvent?.eventDate ?: promise.createdAt.take(4)} · ${promise.location}"
+            promise.id.contains("congestion") ->
+                "Changed direction" to "Paused, revised & launched · ${promise.location}"
+            (promise.category == PolicyCategory.INFRASTRUCTURE || promise.category == PolicyCategory.HOUSING) &&
+                status == PromiseStatus.IN_PROGRESS ->
+                "Unresolved infrastructure" to "Long-term commitment · Target ${promise.targetDate}"
+            earliestEvent != null && earliestEvent.eventDate.any { it.isDigit() } &&
+                (earliestEvent.eventDate.contains("2015") || earliestEvent.eventDate.contains("2017")) ->
+                "Decade-long pledge" to "Started ${earliestEvent.eventDate} · ${promise.location}"
+            else ->
+                "Local spotlight" to "${promise.officialName} · ${promise.location}"
+        }
+        return DiscoveryHighlight(promiseId = promise.id, badge = badge, subtitle = subtitle)
     }
 
     val visibleFeed: List<CivicPromise>
@@ -268,6 +307,7 @@ class KeptViewModel(
     private var actorsListener: ListenerRegistration? = null
     private var eventsListener: ListenerRegistration? = null
     private var recordsListener: ListenerRegistration? = null
+    private var politicianRecordsListener: ListenerRegistration? = null
 
     private val authListener = FirebaseAuth.AuthStateListener { firebaseAuth ->
         val nextUser = firebaseAuth.currentUser
@@ -333,6 +373,10 @@ class KeptViewModel(
         recordsListener = repo.observePublicStoryRecords { list ->
             _uiState.update { it.copy(firestoreRecords = list) }
         }
+
+        politicianRecordsListener = repo.observePublicPoliticianRecords { list ->
+            _uiState.update { it.copy(firestorePoliticianRecords = list) }
+        }
     }
 
     override fun onCleared() {
@@ -343,6 +387,7 @@ class KeptViewModel(
         actorsListener?.remove()
         eventsListener?.remove()
         recordsListener?.remove()
+        politicianRecordsListener?.remove()
         super.onCleared()
     }
 
@@ -355,11 +400,23 @@ class KeptViewModel(
     }
 
     fun setRoleFilter(filter: RoleFilter) {
-        _uiState.update { it.copy(roleFilter = filter, shuffleVersion = it.shuffleVersion + 1) }
+        _uiState.update {
+            it.copy(
+                roleFilter = filter,
+                discoveryHighlight = null,
+                shuffleVersion = it.shuffleVersion + 1,
+            )
+        }
     }
 
     fun setStatusFilter(filter: StatusFilter) {
-        _uiState.update { it.copy(statusFilter = filter, shuffleVersion = it.shuffleVersion + 1) }
+        _uiState.update {
+            it.copy(
+                statusFilter = filter,
+                discoveryHighlight = null,
+                shuffleVersion = it.shuffleVersion + 1,
+            )
+        }
     }
 
     fun resetFilters() {
@@ -367,7 +424,31 @@ class KeptViewModel(
             it.copy(
                 roleFilter = RoleFilter.ALL,
                 statusFilter = StatusFilter.ALL,
+                discoveryHighlight = null,
                 shuffleVersion = it.shuffleVersion + 1,
+            )
+        }
+    }
+
+    fun dismissDiscoveryBanner() {
+        _uiState.update { it.copy(discoveryHighlight = null) }
+    }
+
+    /** Throws the user into a random unexpected political story (never repeating the active one). */
+    fun randomizeDiscovery(currentPromiseId: String?) {
+        _uiState.update { current ->
+            val pool = current.allPromises
+            if (pool.isEmpty()) return@update current
+            val candidates = pool.filter { it.id != currentPromiseId }.ifEmpty { pool }
+            val picked = candidates.random()
+            val rest = pool.filter { it.id != picked.id }.map { it.id }.shuffled()
+            val highlight = current.discoveryHighlightFor(picked)
+            current.copy(
+                roleFilter = RoleFilter.ALL,
+                statusFilter = StatusFilter.ALL,
+                feedOrderIds = listOf(picked.id) + rest,
+                discoveryHighlight = highlight,
+                shuffleVersion = current.shuffleVersion + 1,
             )
         }
     }
@@ -379,6 +460,7 @@ class KeptViewModel(
                 roleFilter = RoleFilter.ALL,
                 statusFilter = StatusFilter.ALL,
                 feedOrderIds = updatedOrder,
+                discoveryHighlight = null,
                 jumpTargetPromiseId = promiseId,
                 shuffleVersion = current.shuffleVersion + 1,
             )
@@ -390,18 +472,7 @@ class KeptViewModel(
     }
 
     fun shuffleFeed() {
-        _uiState.update { current ->
-            val ids = if (current.feedOrderIds.isNotEmpty()) {
-                current.feedOrderIds.shuffled()
-            } else {
-                current.allPromises.map { it.id }.shuffled()
-            }
-            current.copy(
-                feedOrderIds = ids,
-                shuffleVersion = current.shuffleVersion + 1,
-                snackbarMessage = "Feed shuffled randomly",
-            )
-        }
+        randomizeDiscovery(currentPromiseId = null)
     }
 
     suspend fun ensureSignedIn(activity: Activity): FirebaseUser? {
@@ -493,6 +564,7 @@ class KeptViewModel(
                     roleFilter = RoleFilter.ALL,
                     statusFilter = StatusFilter.ALL,
                     feedOrderIds = listOf(newId) + current.feedOrderIds.filter { it != newId },
+                    discoveryHighlight = null,
                     shuffleVersion = current.shuffleVersion + 1,
                     snackbarMessage = "Promise published to Kept",
                 )
@@ -630,6 +702,38 @@ class KeptViewModel(
         }
     }
 
+    suspend fun addPoliticianRecord(
+        activity: Activity,
+        actorName: String,
+        entryType: PoliticianRecordType,
+        title: String,
+        metaLabel: String,
+        summary: String,
+        sourceUrl: String,
+        sourceTitle: String,
+        sourceDomain: String,
+    ): Boolean {
+        val activeUser = ensureSignedIn(activity) ?: return false
+        return try {
+            repo.createPoliticianRecord(
+                user = activeUser,
+                actorName = actorName,
+                entryType = entryType,
+                title = title,
+                metaLabel = metaLabel,
+                summary = summary,
+                sourceUrl = sourceUrl,
+                sourceTitle = sourceTitle,
+                sourceDomain = sourceDomain,
+            )
+            showMessage("Added sourced ${entryType.label.lowercase()} for $actorName")
+            true
+        } catch (err: Exception) {
+            showMessage(err.localizedMessage ?: "Could not save profile record.")
+            false
+        }
+    }
+
     fun deletePromise(promiseId: String) {
         viewModelScope.launch {
             try {
@@ -681,6 +785,17 @@ class KeptViewModel(
                 showMessage("Removed record from story")
             } catch (err: Exception) {
                 showMessage(err.localizedMessage ?: "Could not remove record.")
+            }
+        }
+    }
+
+    fun deletePoliticianRecord(recordId: String) {
+        viewModelScope.launch {
+            try {
+                repo.deletePoliticianRecord(recordId)
+                showMessage("Removed profile record")
+            } catch (err: Exception) {
+                showMessage(err.localizedMessage ?: "Could not remove profile record.")
             }
         }
     }

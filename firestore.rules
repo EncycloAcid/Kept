@@ -100,6 +100,11 @@ service cloud.firestore {
         && recordType in ['statement', 'video', 'law_policy', 'funding'];
     }
 
+    function isValidPoliticianEntryType(entryType) {
+      return entryType is string
+        && entryType in ['vote_record', 'public_statement', 'office_history', 'position'];
+    }
+
     function isValidIsoTimestamp(ts) {
       return ts is string
         && ts.size() >= 20
@@ -252,6 +257,34 @@ service cloud.firestore {
         && isValidIsoTimestamp(data.createdAt);
     }
 
+    function isValidPoliticianRecord(data) {
+      return data.keys().hasAll([
+          'actorName', 'actorKey', 'ownerId', 'authorName', 'entryType',
+          'title', 'metaLabel', 'summary', 'sourceUrl', 'sourceTitle', 'sourceDomain',
+          'isPublic', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'actorName', 'actorKey', 'ownerId', 'authorName', 'entryType',
+          'title', 'metaLabel', 'summary', 'sourceUrl', 'sourceTitle', 'sourceDomain',
+          'isPublic', 'createdAt'
+        ])
+        && data.actorName is string && data.actorName.size() >= 2 && data.actorName.size() <= 100
+        && data.actorKey is string && data.actorKey.size() >= 2 && data.actorKey.size() <= 100
+        && data.actorKey == data.actorName.lower()
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80
+        && isValidPoliticianEntryType(data.entryType)
+        && data.title is string && data.title.size() >= 5 && data.title.size() <= 140
+        && data.metaLabel is string && data.metaLabel.size() >= 2 && data.metaLabel.size() <= 100
+        && data.summary is string && data.summary.size() >= 10 && data.summary.size() <= 400
+        && isValidUrl(data.sourceUrl)
+        && data.sourceTitle is string && data.sourceTitle.size() >= 3 && data.sourceTitle.size() <= 140
+        && isValidDomain(data.sourceDomain)
+        && sourceMatchesDomain(data.sourceUrl, data.sourceDomain)
+        && data.isPublic is bool
+        && isValidIsoTimestamp(data.createdAt);
+    }
+
     match /promises/{promiseId} {
       allow get, list: if resource.data.isPublic == true;
       allow create: if isAuthenticated()
@@ -326,6 +359,18 @@ service cloud.firestore {
       allow update: if isOwner(resource.data.ownerId)
         && isValidStoryRecord(request.resource.data)
         && areImmutableFieldsUnchanged(['promiseId', 'ownerId', 'authorName', 'isPublic', 'createdAt']);
+      allow delete: if isOwner(resource.data.ownerId);
+    }
+
+    match /politician_records/{recordId} {
+      allow get, list: if resource.data.isPublic == true;
+      allow create: if isAuthenticated()
+        && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.isPublic == true
+        && isValidPoliticianRecord(request.resource.data);
+      allow update: if isOwner(resource.data.ownerId)
+        && isValidPoliticianRecord(request.resource.data)
+        && areImmutableFieldsUnchanged(['actorName', 'actorKey', 'ownerId', 'authorName', 'isPublic', 'createdAt']);
       allow delete: if isOwner(resource.data.ownerId);
     }
 
