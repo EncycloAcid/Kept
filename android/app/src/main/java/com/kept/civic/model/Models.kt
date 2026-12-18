@@ -150,6 +150,8 @@ data class CivicPromise(
     val isPublic: Boolean,
     val createdAt: String,
     val updatedAt: String,
+    /** Photo shown with the post: a Firebase Storage download URL or a pasted https link. Empty = use [backdropKey]. */
+    val imageUrl: String = "",
 )
 
 data class SourceVerification(
@@ -290,6 +292,8 @@ data class RelatedStoryLink(
 enum class PoliticianRecordType(val value: String, val label: String) {
     VOTE_RECORD("vote_record", "Voting & legislative record"),
     PUBLIC_STATEMENT("public_statement", "Public statement"),
+    /** Their answer to a question, a challenge or criticism, or a status check. */
+    RESPONSE("response", "Response"),
     OFFICE_HISTORY("office_history", "Office held"),
     POSITION("position", "Policy position");
 
@@ -334,6 +338,8 @@ data class PoliticianRecord(
     val isPublic: Boolean,
     val createdAt: String,
     val isSeedFallback: Boolean = false,
+    /** The promise this entry is about, if any ('' = none). Set once when it's added. */
+    val promiseId: String = "",
 )
 
 data class DiscoveryHighlight(
@@ -366,8 +372,9 @@ data class GeoRegionNode(
     val city: String,
     val districts: List<String>,
     val matchKeywords: List<String>,
-    val mapX: Float,
-    val mapY: Float,
+    /** Where the place's pin sits on the map. */
+    val lat: Double,
+    val lng: Double,
     val shortLabel: String,
     val governmentSummary: String,
 )
@@ -440,6 +447,29 @@ fun validateSourceUrl(raw: String): UrlValidation {
     } catch (_: Exception) {
         UrlValidation.Invalid("Enter a valid source URL starting with https://.")
     }
+}
+
+/** A photo the user chose for a post: one picked on the phone (uploaded on save) or a pasted web link. */
+sealed interface PhotoChoice {
+    data class Device(val uri: android.net.Uri) : PhotoChoice
+    data class Link(val url: String) : PhotoChoice
+}
+
+/** Image links must be https so they load under the app's no-cleartext policy. */
+fun validateImageUrl(raw: String): UrlValidation {
+    val checked = validateSourceUrl(raw)
+    if (checked is UrlValidation.Valid && !checked.url.startsWith("https://")) {
+        return UrlValidation.Invalid("Use an https:// image link.")
+    }
+    return checked
+}
+
+/** Built-in background used when a post has no photo, picked from what the promise is about. */
+fun defaultBackdropFor(role: OfficialRole, category: PolicyCategory): BackdropKey = when {
+    category == PolicyCategory.TRANSIT -> BackdropKey.TRANSIT
+    category == PolicyCategory.HOUSING -> BackdropKey.NEIGHBORHOOD
+    role == OfficialRole.PRESIDENT || role == OfficialRole.GOVERNOR || role == OfficialRole.LEGISLATURE -> BackdropKey.CAPITOL
+    else -> BackdropKey.CITY_HALL
 }
 
 private val SHORT_DATE_FORMAT =

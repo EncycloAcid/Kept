@@ -25,8 +25,8 @@ object GeoDirectory {
                 "DC At-Large Delegate District",
             ),
             matchKeywords = listOf("united states", "u.s.", "federal", "nationwide", "washington, d.c."),
-            mapX = 0.56f,
-            mapY = 0.48f,
+            lat = 38.8977,
+            lng = -77.0365,
             shortLabel = "U.S. Federal",
             governmentSummary = "Federal Executive Branch, U.S. Congress, and Cabinet agencies overseeing nationwide policy & grants.",
         ),
@@ -44,8 +44,8 @@ object GeoDirectory {
                 "Boston City Council At-Large",
             ),
             matchKeywords = listOf("boston", "massachusetts", "suffolk", "mbta", "roxbury", "dorchester", "mattapan"),
-            mapX = 0.64f,
-            mapY = 0.34f,
+            lat = 42.3601,
+            lng = -71.0589,
             shortLabel = "Boston",
             governmentSummary = "Mayor-Council municipal government coordinating with Suffolk County, Massachusetts, and MBTA.",
         ),
@@ -63,8 +63,8 @@ object GeoDirectory {
                 "NY State Senate District 27",
             ),
             matchKeywords = listOf("new york", "nyc", "manhattan", "mta", "hochul"),
-            mapX = 0.60f,
-            mapY = 0.41f,
+            lat = 40.7128,
+            lng = -74.006,
             shortLabel = "NYC",
             governmentSummary = "New York State executive & legislature, NYC Mayor/Council, and MTA regional transit governance.",
         ),
@@ -82,8 +82,8 @@ object GeoDirectory {
                 "Travis County Commissioners Precinct 1",
             ),
             matchKeywords = listOf("austin", "texas", "travis"),
-            mapX = 0.35f,
-            mapY = 0.72f,
+            lat = 30.2672,
+            lng = -97.7431,
             shortLabel = "Austin",
             governmentSummary = "Council-Manager municipal charter with 10 geographic council districts, Travis County, and Texas state oversight.",
         ),
@@ -101,8 +101,8 @@ object GeoDirectory {
                 "Chicago Ward 42 (Downtown)",
             ),
             matchKeywords = listOf("chicago", "illinois", "cook county"),
-            mapX = 0.44f,
-            mapY = 0.39f,
+            lat = 41.8781,
+            lng = -87.6298,
             shortLabel = "Chicago",
             governmentSummary = "Mayor and 50-ward Chicago City Council operating alongside Cook County Board and State of Illinois.",
         ),
@@ -120,8 +120,8 @@ object GeoDirectory {
                 "King County Council District 4",
             ),
             matchKeywords = listOf("seattle", "washington", "king county", "sdot"),
-            mapX = 0.14f,
-            mapY = 0.25f,
+            lat = 47.6062,
+            lng = -122.3321,
             shortLabel = "Seattle",
             governmentSummary = "Mayor and 9-member Seattle City Council collaborating with King County and Washington State agencies.",
         ),
@@ -138,8 +138,8 @@ object GeoDirectory {
                 "Sacramento City Council District 4",
             ),
             matchKeywords = listOf("california", "sacramento", "calrx"),
-            mapX = 0.15f,
-            mapY = 0.50f,
+            lat = 38.5816,
+            lng = -121.4944,
             shortLabel = "California",
             governmentSummary = "California Governor, State Legislature (40 Senate / 80 Assembly districts), and state health/infrastructure agencies.",
         ),
@@ -155,8 +155,8 @@ object GeoDirectory {
                 "Cuyahoga County Council District 7",
             ),
             matchKeywords = listOf("cleveland", "ohio", "cuyahoga"),
-            mapX = 0.50f,
-            mapY = 0.42f,
+            lat = 41.4993,
+            lng = -81.6944,
             shortLabel = "Cleveland",
             governmentSummary = "Mayor-Council city government working with Cuyahoga County Council and the Ohio General Assembly.",
         ),
@@ -173,8 +173,8 @@ object GeoDirectory {
                 "15th Arrondissement (Grenelle)",
             ),
             matchKeywords = listOf("paris", "france", "seine", "île-de-france", "ile-de-france"),
-            mapX = 0.85f,
-            mapY = 0.37f,
+            lat = 48.8566,
+            lng = 2.3522,
             shortLabel = "Paris",
             governmentSummary = "Council of Paris (commune and department 75), Mayor of Paris, and Île-de-France Regional Council.",
         ),
@@ -276,6 +276,18 @@ object GeoDirectory {
                 node.districts.any { it.lowercase(Locale.US).contains(q) } ||
                 node.matchKeywords.any { it.contains(q) }
         }
+    }
+
+    /**
+     * The one place a promise belongs to on the map: the city it names, else Washington for nationwide
+     * U.S. promises, else the state it names. Each promise gets one pin, so the numbers on the map add up.
+     */
+    fun homeRegionFor(promise: CivicPromise): GeoRegionNode? {
+        val loc = promise.location.lowercase(Locale.US)
+        regions.firstOrNull { loc.contains(it.city.lowercase(Locale.US)) }?.let { return it }
+        if (isFederalUsPromise(promise)) return regions.firstOrNull { it.id == "us-federal" }
+        regions.firstOrNull { it.state != "Federal (Nationwide)" && loc.contains(it.state.lowercase(Locale.US)) }?.let { return it }
+        return regions.firstOrNull { node -> node.matchKeywords.any { it in loc } }
     }
 
     private fun isFederalUsPromise(promise: CivicPromise): Boolean {

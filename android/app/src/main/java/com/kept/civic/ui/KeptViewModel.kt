@@ -7,16 +7,22 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.OAuthProvider
 import com.google.firebase.firestore.ListenerRegistration
+import com.kept.civic.data.CoverageAnalysis
 import com.kept.civic.data.GeoDirectory
 import com.kept.civic.data.KeptRepository
+import com.kept.civic.data.PhotoPrep
+import com.kept.civic.data.ProfileHub
+import com.kept.civic.data.ProfileHubData
 import com.kept.civic.data.PromiseEndorsement
 import com.kept.civic.data.SeedPoliticianCatalog
 import com.kept.civic.data.SeedStoryCatalog
+import com.kept.civic.model.AccuracyFinding
 import com.kept.civic.model.ActorInvolvement
 import com.kept.civic.model.ActorRoleType
 import com.kept.civic.model.BackdropKey
 import com.kept.civic.model.CivicPromise
 import com.kept.civic.model.CommunityInvestigation
+import com.kept.civic.model.ContributionReview
 import com.kept.civic.model.DiscoveryHighlight
 import com.kept.civic.model.GeoDiscoveryResult
 import com.kept.civic.model.GeoPoliticianHit
@@ -26,14 +32,24 @@ import com.kept.civic.model.GeoStoryHit
 import com.kept.civic.model.GraphNodeKind
 import com.kept.civic.model.InvestigationType
 import com.kept.civic.model.OfficialRole
+import com.kept.civic.model.PhotoChoice
 import com.kept.civic.model.PolicyCategory
 import com.kept.civic.model.PoliticianBio
 import com.kept.civic.model.PoliticianRecord
 import com.kept.civic.model.PoliticianRecordType
 import com.kept.civic.model.PromiseStatus
+import com.kept.civic.model.RatingDimension
 import com.kept.civic.model.RelatedStoryLink
+import com.kept.civic.model.Reputation
+import com.kept.civic.model.ReputationScores
+import com.kept.civic.model.ResearchDepth
+import com.kept.civic.model.ReviewItem
+import com.kept.civic.model.ReviewOutcome
+import com.kept.civic.model.ReviewedCollection
 import com.kept.civic.model.RelationshipEdge
 import com.kept.civic.model.RoleFilter
+import com.kept.civic.model.SourceKeys
+import com.kept.civic.model.SourceRating
 import com.kept.civic.model.SourceVerification
 import com.kept.civic.model.StatusFilter
 import com.kept.civic.model.StoryActor
@@ -41,6 +57,8 @@ import com.kept.civic.model.StoryEvent
 import com.kept.civic.model.StoryRecord
 import com.kept.civic.model.StoryRecordType
 import com.kept.civic.model.TimelineStage
+import com.kept.civic.model.UrlValidation
+import com.kept.civic.model.validateImageUrl
 import com.kept.civic.model.publicAuthorName
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -69,6 +87,13 @@ data class KeptUiState(
     val discoveryHighlight: DiscoveryHighlight? = null,
     val shuffleVersion: Int = 0,
     val snackbarMessage: String? = null,
+    val uploadingPhoto: Boolean = false,
+    /** Ratings for the sources of the story that's open ([sourceRatingsPromiseId]). */
+    val sourceRatings: List<SourceRating> = emptyList(),
+    val sourceRatingsPromiseId: String? = null,
+    /** Moderator decisions; the only source of Kept Points and reputation. */
+    val reviews: List<ContributionReview> = emptyList(),
+    val isModerator: Boolean = false,
 ) {
     val endorsedIds: Set<String>
         get() {
@@ -134,6 +159,80 @@ data class KeptUiState(
         return (live + seeded).sortedByDescending { it.updatedAt }
     }
 
+    /** Every live contribution people have added, in one shape a moderator can review. */
+    val reviewItems: List<ReviewItem>
+        get() {
+            val titles = allPromises.associate { it.id to it.title }
+            fun item(
+                collection: ReviewedCollection, id: String, promiseId: String, ownerId: String, author: String,
+                kind: String, title: String, detail: String, url: String, domain: String, createdAt: String,
+                suggested: ReviewOutcome,
+            ) = titles[promiseId]?.let { promiseTitle ->
+                ReviewItem(collection, id, promiseId, promiseTitle, ownerId, author, kind, title, detail, url, domain, createdAt, suggested)
+            }
+            return buildList {
+                verificationsByPromise.values.flatten().forEach { v ->
+                    item(
+                        ReviewedCollection.VERIFICATIONS, v.id, v.promiseId, v.ownerId, v.authorName,
+                        "Status check: ${v.verdict.label}", v.sourceTitle, v.note, v.sourceUrl, v.sourceDomain, v.createdAt,
+                        if (v.verdict == PromiseStatus.KEPT) ReviewOutcome.COMPLETION_EVIDENCE else ReviewOutcome.SUPPORTING_EVIDENCE,
+                    )?.let(::add)
+                }
+                firestoreActors.forEach { a ->
+                    item(
+                        ReviewedCollection.STORY_ACTORS, a.id, a.promiseId, a.ownerId, a.authorName,
+                        "Person or group: ${a.roleType.label}", a.name, a.roleSummary, a.sourceUrl, a.sourceDomain, a.createdAt,
+                        ReviewOutcome.ACCEPTED_SOURCE,
+                    )?.let(::add)
+                }
+                firestoreEvents.forEach { e ->
+                    item(
+                        ReviewedCollection.STORY_EVENTS, e.id, e.promiseId, e.ownerId, e.authorName,
+                        "Timeline: ${e.stage.label}", e.title, e.description, e.sourceUrl, e.sourceDomain, e.createdAt,
+                        ReviewOutcome.ACCEPTED_SOURCE,
+                    )?.let(::add)
+                }
+                firestoreRecords.forEach { r ->
+                    item(
+                        ReviewedCollection.STORY_RECORDS, r.id, r.promiseId, r.ownerId, r.authorName,
+                        r.recordType.label, r.title, r.summary, r.sourceUrl, r.sourceDomain, r.createdAt,
+                        if (r.recordType == StoryRecordType.FUNDING || r.recordType == StoryRecordType.LAW_POLICY) {
+                            ReviewOutcome.SUPPORTING_EVIDENCE
+                        } else {
+                            ReviewOutcome.ACCEPTED_SOURCE
+                        },
+                    )?.let(::add)
+                }
+                firestoreInvestigations.forEach { i ->
+                    item(
+                        ReviewedCollection.INVESTIGATIONS, i.id, i.promiseId, i.ownerId, i.authorName,
+                        i.contributionType.label, i.title, i.body, i.sourceUrl, i.sourceDomain, i.createdAt,
+                        when (i.contributionType) {
+                            InvestigationType.CORRECTION, InvestigationType.CLAIM_CHALLENGE -> ReviewOutcome.CORRECTION
+                            InvestigationType.MISSING_EVIDENCE, InvestigationType.STORY_CONNECTION -> ReviewOutcome.MISSING_CONTEXT
+                            InvestigationType.SOURCE_DOCUMENT -> ReviewOutcome.SUPPORTING_EVIDENCE
+                        },
+                    )?.let(::add)
+                }
+            }
+        }
+
+    val reviewsById: Map<String, ContributionReview>
+        get() = reviews.associateBy { it.id }
+
+    /** Contributions still waiting for a decision, oldest first. A moderator never reviews their own. */
+    val reviewQueue: List<ReviewItem>
+        get() {
+            val decided = reviewsById
+            val me = user?.uid
+            return reviewItems.filter { it.reviewId !in decided && it.ownerId != me }.sortedBy { it.createdAt }
+        }
+
+    fun reviewsFor(uid: String): List<ContributionReview> =
+        reviews.filter { it.contributorId == uid }.sortedByDescending { it.updatedAt }
+
+    fun reputationFor(uid: String): ReputationScores = Reputation.compute(reviewsFor(uid))
+
     fun effectiveStatusFor(promise: CivicPromise): PromiseStatus {
         return verificationsByPromise[promise.id]?.firstOrNull()?.verdict ?: promise.status
     }
@@ -147,14 +246,29 @@ data class KeptUiState(
         return (live + seeded).sortedByDescending { it.createdAt }
     }
 
-    fun storyStatementsForActor(actorName: String): List<StoryRecord> {
-        val promiseIds = involvementsForActorName(actorName).map { it.promise.id }.toSet()
-        return promiseIds.flatMap { pid ->
-            recordsForPromise(pid).filter {
-                it.recordType == StoryRecordType.STATEMENT || it.recordType == StoryRecordType.VIDEO
-            }
-        }
-    }
+    /** Everything the profile page connects for one person or organization. */
+    fun profileHubFor(actorName: String): ProfileHubData = ProfileHub.build(
+        actorName = actorName,
+        bio = bioForActor(actorName),
+        involvements = involvementsForActorName(actorName),
+        eventsFor = ::eventsForPromise,
+        verificationsFor = { verificationsByPromise[it].orEmpty() },
+        recordsFor = ::recordsForPromise,
+        profileRecords = politicianRecordsForActor(actorName),
+        promisesById = allPromises.associateBy { it.id },
+        storySourcesFor = { p ->
+            CoverageAnalysis.storySources(
+                p, verificationsByPromise[p.id].orEmpty(), actorsForPromise(p.id),
+                eventsForPromise(p.id), recordsForPromise(p.id), investigationsForPromise(p.id),
+            )
+        },
+    )
+
+    /** Statements, responses and votes people linked to this promise from a profile, newest first. */
+    fun politicianRecordsForPromise(promiseId: String): List<PoliticianRecord> =
+        (firestorePoliticianRecords + SeedPoliticianCatalog.records)
+            .filter { it.promiseId == promiseId }
+            .sortedByDescending { ProfileHub.dateKey(it.metaLabel) ?: ProfileHub.dateKey(it.createdAt) ?: 0 }
 
     fun involvementsForActorName(actorName: String): List<ActorInvolvement> {
         val target = actorName.trim().lowercase(Locale.US)
@@ -291,6 +405,10 @@ data class KeptUiState(
         return DiscoveryHighlight(promiseId = promise.id, badge = badge, subtitle = subtitle)
     }
 
+    /** Promises made in each place, keyed by region id. Each promise is counted once. */
+    fun geoPinCounts(): Map<String, Int> =
+        allPromises.mapNotNull { GeoDirectory.homeRegionFor(it)?.id }.groupingBy { it }.eachCount()
+
     fun geoPromiseCountFor(selection: GeoSelection): Int {
         return allPromises.count { GeoDirectory.jurisdictionMatchLevel(it, selection) != null }
     }
@@ -420,9 +538,14 @@ class KeptViewModel(
     private var recordsListener: ListenerRegistration? = null
     private var politicianRecordsListener: ListenerRegistration? = null
     private var investigationsListener: ListenerRegistration? = null
+    private var sourceRatingsListener: ListenerRegistration? = null
+    private var reviewsListener: ListenerRegistration? = null
+    private var moderatorListener: ListenerRegistration? = null
+    private var moderatorUid: String? = null
 
     private val authListener = FirebaseAuth.AuthStateListener { firebaseAuth ->
         val nextUser = firebaseAuth.currentUser
+        watchModerator(nextUser?.uid)
         _uiState.update { current ->
             current.copy(
                 user = nextUser,
@@ -493,6 +616,22 @@ class KeptViewModel(
         investigationsListener = repo.observePublicInvestigations { list ->
             _uiState.update { it.copy(firestoreInvestigations = list) }
         }
+
+        reviewsListener = repo.observePublicReviews { list ->
+            _uiState.update { it.copy(reviews = list) }
+        }
+    }
+
+    private fun watchModerator(uid: String?) {
+        if (uid == moderatorUid) return
+        moderatorListener?.remove()
+        moderatorListener = null
+        moderatorUid = uid
+        _uiState.update { it.copy(isModerator = false) }
+        if (uid == null) return
+        moderatorListener = repo.observeModerator(uid) { isMod ->
+            _uiState.update { if (it.user?.uid == uid) it.copy(isModerator = isMod) else it }
+        }
     }
 
     override fun onCleared() {
@@ -505,6 +644,9 @@ class KeptViewModel(
         recordsListener?.remove()
         politicianRecordsListener?.remove()
         investigationsListener?.remove()
+        sourceRatingsListener?.remove()
+        reviewsListener?.remove()
+        moderatorListener?.remove()
         super.onCleared()
     }
 
@@ -626,6 +768,117 @@ class KeptViewModel(
         showMessage("Signed out")
     }
 
+    /** Starts listening to the source ratings of one story; call when a story opens. */
+    fun watchSourceRatings(promiseId: String) {
+        if (_uiState.value.sourceRatingsPromiseId == promiseId && sourceRatingsListener != null) return
+        sourceRatingsListener?.remove()
+        _uiState.update { it.copy(sourceRatings = emptyList(), sourceRatingsPromiseId = promiseId) }
+        sourceRatingsListener = repo.observeSourceRatings(promiseId) { list ->
+            _uiState.update { current ->
+                if (current.sourceRatingsPromiseId == promiseId) current.copy(sourceRatings = list) else current
+            }
+        }
+    }
+
+    /** Stops listening, unless another story has started listening since. */
+    fun stopWatchingSourceRatings(promiseId: String) {
+        if (_uiState.value.sourceRatingsPromiseId != promiseId) return
+        sourceRatingsListener?.remove()
+        sourceRatingsListener = null
+        _uiState.update { it.copy(sourceRatings = emptyList(), sourceRatingsPromiseId = null) }
+    }
+
+    private fun myRating(promiseId: String, sourceUrl: String, uid: String): SourceRating? {
+        val docId = SourceKeys.ratingDocId(promiseId, sourceUrl, uid)
+        return _uiState.value.sourceRatings.firstOrNull { it.id == docId }
+    }
+
+    /** Sets one answer on the user's rating of a source; picking the same answer again clears it. */
+    fun rateSource(activity: Activity, promiseId: String, sourceUrl: String, dimension: RatingDimension, choice: String) {
+        viewModelScope.launch {
+            val activeUser = ensureSignedIn(activity) ?: return@launch
+            val existing = myRating(promiseId, sourceUrl, activeUser.uid)
+            val current = existing?.valueFor(dimension).orEmpty()
+            val next = if (current == choice) "" else choice
+            fun pick(d: RatingDimension) = if (d == dimension) next else existing?.valueFor(d).orEmpty()
+            try {
+                repo.saveSourceRating(
+                    user = activeUser,
+                    promiseId = promiseId,
+                    sourceUrl = sourceUrl,
+                    relevance = pick(RatingDimension.RELEVANCE),
+                    context = pick(RatingDimension.CONTEXT),
+                    accuracy = pick(RatingDimension.ACCURACY),
+                    basedOnUrl = existing?.basedOnUrl.orEmpty(),
+                    existing = existing,
+                )
+            } catch (err: Exception) {
+                showMessage(err.localizedMessage ?: "Could not save your rating.")
+            }
+        }
+    }
+
+    /** Records (or clears, with a blank link) the original report the user says a source is based on. */
+    suspend fun setSourceOrigin(activity: Activity, promiseId: String, sourceUrl: String, basedOnUrl: String): Boolean {
+        val activeUser = ensureSignedIn(activity) ?: return false
+        val existing = myRating(promiseId, sourceUrl, activeUser.uid)
+        return try {
+            repo.saveSourceRating(
+                user = activeUser,
+                promiseId = promiseId,
+                sourceUrl = sourceUrl,
+                relevance = existing?.relevance.orEmpty(),
+                context = existing?.context.orEmpty(),
+                accuracy = existing?.accuracy.orEmpty(),
+                basedOnUrl = basedOnUrl,
+                existing = existing,
+            )
+            showMessage(if (basedOnUrl.isBlank()) "Original report removed" else "Original report saved")
+            true
+        } catch (err: Exception) {
+            showMessage(err.localizedMessage ?: "Could not save the original report.")
+            false
+        }
+    }
+
+    /** A moderator's decision on a contribution. Returns true once saved. */
+    suspend fun submitReview(
+        activity: Activity,
+        item: ReviewItem,
+        outcome: ReviewOutcome,
+        accuracy: AccuracyFinding,
+        depth: ResearchDepth,
+        integrityConcern: Boolean,
+        reason: String,
+    ): Boolean {
+        val activeUser = ensureSignedIn(activity) ?: return false
+        if (!_uiState.value.isModerator) {
+            showMessage("Only moderators can review contributions.")
+            return false
+        }
+        if (item.ownerId == activeUser.uid) {
+            showMessage("You can't review your own contribution.")
+            return false
+        }
+        return try {
+            repo.submitReview(
+                moderator = activeUser,
+                item = item,
+                outcome = outcome,
+                accuracy = accuracy,
+                depth = depth,
+                integrityConcern = integrityConcern,
+                reason = reason,
+                existing = _uiState.value.reviewsById[item.reviewId],
+            )
+            showMessage(if (outcome.points > 0) "Accepted · +${outcome.points} Kept Points" else "Decision saved")
+            true
+        } catch (err: Exception) {
+            showMessage(err.localizedMessage ?: "Could not save the decision.")
+            false
+        }
+    }
+
     fun toggleEndorse(activity: Activity, promiseId: String) {
         viewModelScope.launch {
             val activeUser = ensureSignedIn(activity) ?: return@launch
@@ -658,8 +911,10 @@ class KeptViewModel(
         sourceTitle: String,
         sourceDomain: String,
         backdropKey: BackdropKey,
+        photo: PhotoChoice? = null,
     ): Boolean {
         val activeUser = ensureSignedIn(activity) ?: return false
+        val imageUrl = resolvePhoto(activity, activeUser, photo) ?: return false
         return try {
             val newId = repo.createPromise(
                 user = activeUser,
@@ -675,6 +930,7 @@ class KeptViewModel(
                 sourceTitle = sourceTitle,
                 sourceDomain = sourceDomain,
                 backdropKey = backdropKey,
+                imageUrl = imageUrl,
             )
             _uiState.update { current ->
                 current.copy(
@@ -904,6 +1160,7 @@ class KeptViewModel(
         sourceUrl: String,
         sourceTitle: String,
         sourceDomain: String,
+        promiseId: String = "",
     ): Boolean {
         val activeUser = ensureSignedIn(activity) ?: return false
         return try {
@@ -917,6 +1174,7 @@ class KeptViewModel(
                 sourceUrl = sourceUrl,
                 sourceTitle = sourceTitle,
                 sourceDomain = sourceDomain,
+                promiseId = promiseId,
             )
             showMessage("Added sourced ${entryType.label.lowercase()} for $actorName")
             true
@@ -926,11 +1184,69 @@ class KeptViewModel(
         }
     }
 
+    /**
+     * Turns the user's photo choice into the URL stored on the post: uploads a phone photo, checks
+     * a pasted link. Returns "" for no photo, or null (after telling the user why) if it failed.
+     */
+    private suspend fun resolvePhoto(activity: Activity, user: FirebaseUser, photo: PhotoChoice?): String? {
+        return when (photo) {
+            null -> ""
+            is PhotoChoice.Link -> when (val check = validateImageUrl(photo.url)) {
+                is UrlValidation.Valid -> check.url
+                is UrlValidation.Invalid -> {
+                    showMessage(check.error)
+                    null
+                }
+            }
+            is PhotoChoice.Device -> try {
+                _uiState.update { it.copy(uploadingPhoto = true) }
+                val jpeg = PhotoPrep.toJpeg(activity.contentResolver, photo.uri)
+                repo.uploadPromisePhoto(user, jpeg)
+            } catch (err: Exception) {
+                showMessage(photoUploadError(err))
+                null
+            } finally {
+                _uiState.update { it.copy(uploadingPhoto = false) }
+            }
+        }
+    }
+
+    private fun photoUploadError(err: Exception): String {
+        val raw = err.localizedMessage.orEmpty()
+        return when {
+            err is IllegalArgumentException && raw.isNotBlank() -> raw
+            raw.contains("bucket", ignoreCase = true) || raw.contains("not found", ignoreCase = true) ->
+                "Photo uploads aren't switched on for this app yet. Paste an image link instead."
+            raw.contains("permission", ignoreCase = true) || raw.contains("unauthorized", ignoreCase = true) ->
+                "Photo upload was refused. Paste an image link instead."
+            else -> "Couldn't upload the photo. Check your connection or paste an image link."
+        }
+    }
+
+    /** Sets, replaces or (with null) removes the photo on a post the user owns. */
+    fun setPromisePhoto(activity: Activity, promise: CivicPromise, photo: PhotoChoice?) {
+        viewModelScope.launch {
+            val activeUser = ensureSignedIn(activity) ?: return@launch
+            if (activeUser.uid != promise.ownerId) {
+                showMessage("Only the person who posted this can change its photo.")
+                return@launch
+            }
+            val imageUrl = resolvePhoto(activity, activeUser, photo) ?: return@launch
+            try {
+                repo.setPromisePhoto(promise.id, imageUrl, previousUrl = promise.imageUrl)
+                showMessage(if (imageUrl.isBlank()) "Photo removed" else "Photo updated")
+            } catch (err: Exception) {
+                repo.deleteUploadedPhoto(if (imageUrl != promise.imageUrl) imageUrl else "")
+                showMessage(err.localizedMessage ?: "Could not update the photo.")
+            }
+        }
+    }
+
     fun deletePromise(promiseId: String) {
         viewModelScope.launch {
             try {
                 repo.deletePromise(promiseId)
-                showMessage("Promise removed")
+                showMessage("Promise removed, along with its evidence and story details")
             } catch (err: Exception) {
                 showMessage(err.localizedMessage ?: "Could not delete promise.")
             }

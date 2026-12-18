@@ -23,8 +23,23 @@ rules_version = '2';
 //   promiseId, ownerId, authorName, contributionType (source_document|missing_evidence|correction|story_connection|claim_challenge),
 //   title, body, relatedPromiseId, sourceUrl, sourceTitle, sourceDomain, revisionCount, revisionNotes, isPublic, createdAt, updatedAt
 // - Collection politician_records/{recordId}:
-//   actorName, actorKey, ownerId, authorName, entryType (vote_record|public_statement|office_history|position),
-//   title, metaLabel, summary, sourceUrl, sourceTitle, sourceDomain, isPublic, createdAt
+//   actorName, actorKey, ownerId, authorName, entryType (vote_record|public_statement|response|office_history|position),
+//   title, metaLabel, summary, sourceUrl, sourceTitle, sourceDomain, isPublic, createdAt,
+//   promiseId (optional: '' or the ID of a public promise the entry is about; set once, never changed)
+// - Collection source_ratings/{ratingId} (ID: {promiseId}_{sourceKey}_{ownerId}):
+//   promiseId, sourceKey (20 hex chars: SHA-256 of the normalized link), sourceUrl, ownerId,
+//   relevance (''|relevant|partly|not_relevant), context (''|full|needs_context|misleading),
+//   accuracy (''|accurate|partly|inaccurate), basedOnUrl ('' or a link), isPublic, createdAt, updatedAt
+//   No name is stored. An outlet's political perspective is never stored here: it is a fixed label
+//   in the app and has no part in these ratings.
+// - Collection moderators/{uid}: any fields. Created only in the Firebase console; no app can write it.
+// - Collection reviews/{reviewId} (ID: {itemCollection}_{itemId}): a moderator's decision on one contribution.
+//   itemCollection (verifications|story_actors|story_events|story_records|investigations), itemId, promiseId,
+//   contributorId, moderatorId, outcome (accepted_source|supporting_evidence|completion_evidence|correction|
+//   missing_context|duplicate|not_accepted), points (fixed by outcome: 10|15|25|15|10|0|0), accuracy
+//   (accurate|minor_issues|inaccurate), depth (thorough|adequate|thin), integrityConcern, reason,
+//   contributedAt, revision, history (append-only), isPublic, createdAt, updatedAt
+//   Kept Points and reputation are worked out from these documents; there is no points field anyone can write.
 //
 // Access Matrix:
 // - promises, verifications, story_actors, story_events, story_records, investigations, politician_records:
@@ -32,13 +47,29 @@ rules_version = '2';
 //   create: authenticated user with ownerId == request.auth.uid, isPublic == true, strict schema & URL/domain checks,
 //           and parent promise must exist and be public (for child collections)
 //   update: owner only with immutable ownership/FK/timestamp fields locked (and append-only revisionNotes for investigations)
-//   delete: owner only
+//   delete: owner only; for child collections, also the promise's owner, but only inside the same batched
+//           write that deletes the promise (so a promise is removed with everything attached to it, and an
+//           owner cannot remove other people's evidence from a promise that stays up)
 // - endorsements:
 //   get, list: public when resource.data.isPublic == true (no PII)
 //   create: authenticated user with endorsementId == promiseId + '_' + request.auth.uid, ownerId == request.auth.uid,
 //           isPublic == true, parent promise public, strict schema
 //   update: denied (immutable toggle)
-//   delete: owner only
+//   delete: owner only, or the promise's owner inside the batched write that deletes the promise
+// - source_ratings (one per person per source per story):
+//   get, list: public when resource.data.isPublic == true (no PII)
+//   create: authenticated user, ratingId == promiseId + '_' + sourceKey + '_' + request.auth.uid,
+//           ownerId == request.auth.uid, at least one answer, parent promise public, strict schema
+//   update: owner only, with promiseId/sourceKey/sourceUrl/ownerId/isPublic/createdAt locked
+//   delete: owner only, or the promise's owner inside the batched write that deletes the promise
+// - moderators: get own entry only; no list, no writes (console only)
+// - reviews:
+//   get, list: public (decisions and reasons are public)
+//   create: moderators only, never on their own contribution, ID == itemCollection + '_' + itemId, contributorId,
+//           promiseId and contributedAt must match the contribution, points must match the outcome, accepted work
+//           can't be marked inaccurate, completion evidence only for status checks, written reason required
+//   update: moderators only (not the contributor), item fields locked, revision + 1, history append-only
+//   delete: never
 
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -75,6 +106,16 @@ service cloud.firestore {
     function isPublicPromise(promiseId) {
       return exists(/databases/$(database)/documents/promises/$(promiseId))
         && get(/databases/$(database)/documents/promises/$(promiseId)).data.get('isPublic', false) == true;
+    }
+
+    // True only when the signed-in user owns this promise and the same batched write deletes it.
+    function isDeletingOwnPromise(promiseId) {
+      return isAuthenticated()
+        && promiseId is string
+        && promiseId.matches("^[a-zA-Z0-9_-]+$")
+        && exists(/databases/$(database)/documents/promises/$(promiseId))
+        && get(/databases/$(database)/documents/promises/$(promiseId)).data.get('ownerId', '') == request.auth.uid
+        && !existsAfter(/databases/$(database)/documents/promises/$(promiseId));
     }
 
     function isValidStatus(status) {
@@ -116,7 +157,7 @@ service cloud.firestore {
 
     function isValidPoliticianEntryType(entryType) {
       return entryType is string
-        && entryType in ['vote_record', 'public_statement', 'office_history', 'position'];
+        && entryType in ['vote_record', 'public_statement', 'response', 'office_history', 'position'];
     }
 
     function isValidIsoTimestamp(ts) {
@@ -124,6 +165,12 @@ service cloud.firestore {
         && ts.size() >= 20
         && ts.size() <= 35
         && ts.matches("^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]([.][0-9]{1,9})?Z$");
+    }
+
+    // Optional photo for a post: an https link (an uploaded photo's download URL or a pasted link).
+    function isValidPromiseImage(data) {
+      return !('imageUrl' in data)
+        || (isValidUrl(data.imageUrl) && data.imageUrl.matches('^https://.*'));
     }
 
     function isValidPromise(data) {
@@ -137,7 +184,7 @@ service cloud.firestore {
           'ownerId', 'authorName', 'officialName', 'officialRole', 'location',
           'category', 'title', 'details', 'targetDate', 'status',
           'sourceUrl', 'sourceTitle', 'sourceDomain', 'backdropKey',
-          'endorseCount', 'isPublic', 'createdAt', 'updatedAt'
+          'endorseCount', 'isPublic', 'createdAt', 'updatedAt', 'imageUrl'
         ])
         && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
         && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80
@@ -154,6 +201,7 @@ service cloud.firestore {
         && isValidDomain(data.sourceDomain)
         && sourceMatchesDomain(data.sourceUrl, data.sourceDomain)
         && isValidBackdrop(data.backdropKey)
+        && isValidPromiseImage(data)
         && data.endorseCount is int && data.endorseCount >= 0
         && data.isPublic is bool
         && isValidIsoTimestamp(data.createdAt)
@@ -317,6 +365,84 @@ service cloud.firestore {
         && isValidIsoTimestamp(data.updatedAt);
     }
 
+    function isValidSourceRating(data) {
+      return data.keys().hasAll([
+          'promiseId', 'sourceKey', 'sourceUrl', 'ownerId', 'relevance', 'context', 'accuracy',
+          'basedOnUrl', 'isPublic', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'promiseId', 'sourceKey', 'sourceUrl', 'ownerId', 'relevance', 'context', 'accuracy',
+          'basedOnUrl', 'isPublic', 'createdAt', 'updatedAt'
+        ])
+        && data.promiseId is string && data.promiseId.size() >= 1 && data.promiseId.size() <= 128
+        && data.promiseId.matches("^[a-zA-Z0-9_-]+$")
+        && data.sourceKey is string && data.sourceKey.matches("^[a-f0-9]{20}$")
+        && isValidUrl(data.sourceUrl)
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && data.relevance is string && data.relevance in ['', 'relevant', 'partly', 'not_relevant']
+        && data.context is string && data.context in ['', 'full', 'needs_context', 'misleading']
+        && data.accuracy is string && data.accuracy in ['', 'accurate', 'partly', 'inaccurate']
+        && data.basedOnUrl is string
+        && (data.basedOnUrl == '' || (isValidUrl(data.basedOnUrl) && data.basedOnUrl != data.sourceUrl))
+        && (data.relevance != '' || data.context != '' || data.accuracy != '' || data.basedOnUrl != '')
+        && data.isPublic == true
+        && isValidIsoTimestamp(data.createdAt)
+        && isValidIsoTimestamp(data.updatedAt);
+    }
+
+    function isModerator() {
+      return isAuthenticated()
+        && exists(/databases/$(database)/documents/moderators/$(request.auth.uid));
+    }
+
+    function pointsForOutcome(outcome) {
+      return {
+        'accepted_source': 10,
+        'supporting_evidence': 15,
+        'completion_evidence': 25,
+        'correction': 15,
+        'missing_context': 10,
+        'duplicate': 0,
+        'not_accepted': 0
+      }.get(outcome, -1);
+    }
+
+    function isValidReview(data) {
+      return data.keys().hasAll([
+          'itemCollection', 'itemId', 'promiseId', 'contributorId', 'moderatorId', 'outcome', 'points',
+          'accuracy', 'depth', 'integrityConcern', 'reason', 'contributedAt', 'revision', 'history',
+          'isPublic', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'itemCollection', 'itemId', 'promiseId', 'contributorId', 'moderatorId', 'outcome', 'points',
+          'accuracy', 'depth', 'integrityConcern', 'reason', 'contributedAt', 'revision', 'history',
+          'isPublic', 'createdAt', 'updatedAt'
+        ])
+        && data.itemCollection is string
+        && data.itemCollection in ['verifications', 'story_actors', 'story_events', 'story_records', 'investigations']
+        && data.itemId is string && data.itemId.matches("^[a-zA-Z0-9_-]{1,128}$")
+        && data.promiseId is string && data.promiseId.matches("^[a-zA-Z0-9_-]{1,128}$")
+        && data.contributorId is string && data.contributorId.size() >= 1 && data.contributorId.size() <= 128
+        && data.moderatorId == request.auth.uid
+        && data.contributorId != request.auth.uid
+        && data.outcome is string
+        && pointsForOutcome(data.outcome) >= 0
+        && data.points is int
+        && data.points == pointsForOutcome(data.outcome)
+        && (data.outcome != 'completion_evidence' || data.itemCollection == 'verifications')
+        && data.accuracy is string && data.accuracy in ['accurate', 'minor_issues', 'inaccurate']
+        && (data.points == 0 || data.accuracy != 'inaccurate')
+        && data.depth is string && data.depth in ['thorough', 'adequate', 'thin']
+        && data.integrityConcern is bool
+        && data.reason is string && data.reason.size() >= 10 && data.reason.size() <= 500
+        && isValidIsoTimestamp(data.contributedAt)
+        && data.revision is int && data.revision >= 1
+        && data.history is list && data.history.size() <= 50
+        && data.isPublic == true
+        && isValidIsoTimestamp(data.createdAt)
+        && isValidIsoTimestamp(data.updatedAt);
+    }
+
     function isValidPoliticianRecord(data) {
       return data.keys().hasAll([
           'actorName', 'actorKey', 'ownerId', 'authorName', 'entryType',
@@ -326,8 +452,10 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'actorName', 'actorKey', 'ownerId', 'authorName', 'entryType',
           'title', 'metaLabel', 'summary', 'sourceUrl', 'sourceTitle', 'sourceDomain',
-          'isPublic', 'createdAt'
+          'isPublic', 'createdAt', 'promiseId'
         ])
+        && (!('promiseId' in data) || data.promiseId == ''
+            || (data.promiseId is string && data.promiseId.size() <= 128 && data.promiseId.matches("^[a-zA-Z0-9_-]+$")))
         && data.actorName is string && data.actorName.size() >= 2 && data.actorName.size() <= 100
         && data.actorKey is string && data.actorKey.size() >= 2 && data.actorKey.size() <= 100
         && data.actorKey == data.actorName.lower()
@@ -368,7 +496,8 @@ service cloud.firestore {
       allow update: if isOwner(resource.data.ownerId)
         && isValidVerification(request.resource.data)
         && areImmutableFieldsUnchanged(['promiseId', 'ownerId', 'authorName', 'isPublic', 'createdAt']);
-      allow delete: if isOwner(resource.data.ownerId);
+      allow delete: if isOwner(resource.data.ownerId)
+        || isDeletingOwnPromise(resource.data.promiseId);
     }
 
     match /endorsements/{endorsementId} {
@@ -380,7 +509,8 @@ service cloud.firestore {
         && endorsementId == request.resource.data.promiseId + '_' + request.auth.uid
         && isPublicPromise(request.resource.data.promiseId);
       allow update: if false;
-      allow delete: if isOwner(resource.data.ownerId);
+      allow delete: if isOwner(resource.data.ownerId)
+        || isDeletingOwnPromise(resource.data.promiseId);
     }
 
     match /story_actors/{actorId} {
@@ -393,7 +523,8 @@ service cloud.firestore {
       allow update: if isOwner(resource.data.ownerId)
         && isValidStoryActor(request.resource.data)
         && areImmutableFieldsUnchanged(['promiseId', 'ownerId', 'authorName', 'isPublic', 'createdAt']);
-      allow delete: if isOwner(resource.data.ownerId);
+      allow delete: if isOwner(resource.data.ownerId)
+        || isDeletingOwnPromise(resource.data.promiseId);
     }
 
     match /story_events/{eventId} {
@@ -406,7 +537,8 @@ service cloud.firestore {
       allow update: if isOwner(resource.data.ownerId)
         && isValidStoryEvent(request.resource.data)
         && areImmutableFieldsUnchanged(['promiseId', 'ownerId', 'authorName', 'isPublic', 'createdAt']);
-      allow delete: if isOwner(resource.data.ownerId);
+      allow delete: if isOwner(resource.data.ownerId)
+        || isDeletingOwnPromise(resource.data.promiseId);
     }
 
     match /story_records/{recordId} {
@@ -419,7 +551,8 @@ service cloud.firestore {
       allow update: if isOwner(resource.data.ownerId)
         && isValidStoryRecord(request.resource.data)
         && areImmutableFieldsUnchanged(['promiseId', 'ownerId', 'authorName', 'isPublic', 'createdAt']);
-      allow delete: if isOwner(resource.data.ownerId);
+      allow delete: if isOwner(resource.data.ownerId)
+        || isDeletingOwnPromise(resource.data.promiseId);
     }
 
     match /investigations/{investigationId} {
@@ -448,7 +581,8 @@ service cloud.firestore {
         && request.resource.data.revisionNotes[request.resource.data.revisionNotes.size() - 1] is string
         && request.resource.data.revisionNotes[request.resource.data.revisionNotes.size() - 1].size() >= 5
         && request.resource.data.revisionNotes[request.resource.data.revisionNotes.size() - 1].size() <= 240;
-      allow delete: if isOwner(resource.data.ownerId);
+      allow delete: if isOwner(resource.data.ownerId)
+        || isDeletingOwnPromise(resource.data.promiseId);
     }
 
     match /politician_records/{recordId} {
@@ -456,11 +590,62 @@ service cloud.firestore {
       allow create: if isAuthenticated()
         && request.resource.data.ownerId == request.auth.uid
         && request.resource.data.isPublic == true
-        && isValidPoliticianRecord(request.resource.data);
+        && isValidPoliticianRecord(request.resource.data)
+        && (!('promiseId' in request.resource.data)
+          || request.resource.data.promiseId == ''
+          || isPublicPromise(request.resource.data.promiseId));
       allow update: if isOwner(resource.data.ownerId)
         && isValidPoliticianRecord(request.resource.data)
-        && areImmutableFieldsUnchanged(['actorName', 'actorKey', 'ownerId', 'authorName', 'isPublic', 'createdAt']);
+        && areImmutableFieldsUnchanged(['actorName', 'actorKey', 'ownerId', 'authorName', 'isPublic', 'createdAt', 'promiseId']);
       allow delete: if isOwner(resource.data.ownerId);
+    }
+
+    match /source_ratings/{ratingId} {
+      allow get, list: if resource.data.isPublic == true;
+      allow create: if isAuthenticated()
+        && isValidSourceRating(request.resource.data)
+        && request.resource.data.ownerId == request.auth.uid
+        && ratingId == request.resource.data.promiseId + '_' + request.resource.data.sourceKey + '_' + request.auth.uid
+        && isPublicPromise(request.resource.data.promiseId);
+      allow update: if isOwner(resource.data.ownerId)
+        && isValidSourceRating(request.resource.data)
+        && areImmutableFieldsUnchanged(['promiseId', 'sourceKey', 'sourceUrl', 'ownerId', 'isPublic', 'createdAt']);
+      allow delete: if isOwner(resource.data.ownerId)
+        || isDeletingOwnPromise(resource.data.promiseId);
+    }
+
+    match /moderators/{uid} {
+      allow get: if isAuthenticated() && request.auth.uid == uid;
+      allow list, write: if false;
+    }
+
+    match /reviews/{reviewId} {
+      allow get, list: if resource.data.isPublic == true;
+      allow create: if isModerator()
+        && isValidReview(request.resource.data)
+        && reviewId == request.resource.data.itemCollection + '_' + request.resource.data.itemId
+        && request.resource.data.revision == 1
+        && request.resource.data.history.size() == 0
+        && exists(/databases/$(database)/documents/$(request.resource.data.itemCollection)/$(request.resource.data.itemId))
+        && get(/databases/$(database)/documents/$(request.resource.data.itemCollection)/$(request.resource.data.itemId)).data.ownerId
+          == request.resource.data.contributorId
+        && get(/databases/$(database)/documents/$(request.resource.data.itemCollection)/$(request.resource.data.itemId)).data.promiseId
+          == request.resource.data.promiseId
+        && get(/databases/$(database)/documents/$(request.resource.data.itemCollection)/$(request.resource.data.itemId)).data.createdAt
+          == request.resource.data.contributedAt;
+      allow update: if isModerator()
+        && isValidReview(request.resource.data)
+        && areImmutableFieldsUnchanged([
+          'itemCollection', 'itemId', 'promiseId', 'contributorId', 'contributedAt', 'isPublic', 'createdAt'
+        ])
+        && request.resource.data.revision == resource.data.revision + 1
+        && request.resource.data.history.size() == resource.data.history.size() + 1
+        && (resource.data.history.size() == 0
+          || request.resource.data.history[0:resource.data.history.size()] == resource.data.history)
+        && request.resource.data.history[request.resource.data.history.size() - 1] is string
+        && request.resource.data.history[request.resource.data.history.size() - 1].size() >= 5
+        && request.resource.data.history[request.resource.data.history.size() - 1].size() <= 300;
+      allow delete: if false;
     }
 
     match /{document=**} {
