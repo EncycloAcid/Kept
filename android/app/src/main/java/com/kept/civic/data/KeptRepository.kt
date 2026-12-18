@@ -21,6 +21,8 @@ import com.kept.civic.model.PolicyCategory
 import com.kept.civic.model.PoliticianRecord
 import com.kept.civic.model.PoliticianRecordType
 import com.kept.civic.model.PromiseStatus
+import com.kept.civic.model.SourceKeys
+import com.kept.civic.model.SourceRating
 import com.kept.civic.model.SourceVerification
 import com.kept.civic.model.StoryActor
 import com.kept.civic.model.StoryEvent
@@ -636,6 +638,74 @@ class KeptRepository {
         db.collection("politician_records").document(recordId).delete().await()
     }
 
+    /** Live ratings for every source in one story. */
+    fun observeSourceRatings(
+        promiseId: String,
+        onUpdate: (List<SourceRating>) -> Unit,
+    ): ListenerRegistration {
+        return db.collection("source_ratings")
+            .whereEqualTo("promiseId", promiseId)
+            .whereEqualTo("isPublic", true)
+            .addSnapshotListener { snap, err ->
+                if (err != null) return@addSnapshotListener
+                val list = snap?.documents.orEmpty().map { doc ->
+                    SourceRating(
+                        id = doc.id,
+                        promiseId = doc.getString("promiseId").orEmpty(),
+                        sourceKey = doc.getString("sourceKey").orEmpty(),
+                        sourceUrl = doc.getString("sourceUrl").orEmpty(),
+                        ownerId = doc.getString("ownerId").orEmpty(),
+                        relevance = doc.getString("relevance").orEmpty(),
+                        context = doc.getString("context").orEmpty(),
+                        accuracy = doc.getString("accuracy").orEmpty(),
+                        basedOnUrl = doc.getString("basedOnUrl").orEmpty(),
+                        createdAt = doc.getString("createdAt").orEmpty(),
+                        updatedAt = doc.getString("updatedAt").orEmpty(),
+                    )
+                }
+                onUpdate(list)
+            }
+    }
+
+    /**
+     * Saves the user's one rating of a source (creating or replacing it), or removes it when
+     * every answer is cleared. [existing] is the user's current rating document, if any.
+     */
+    suspend fun saveSourceRating(
+        user: FirebaseUser,
+        promiseId: String,
+        sourceUrl: String,
+        relevance: String,
+        context: String,
+        accuracy: String,
+        basedOnUrl: String,
+        existing: SourceRating?,
+    ) {
+        // Keep the link exactly as first saved: the rules lock it once the rating exists.
+        val url = existing?.sourceUrl ?: sourceUrl
+        val docId = existing?.id ?: SourceKeys.ratingDocId(promiseId, url, user.uid)
+        val ref = db.collection("source_ratings").document(docId)
+        if (relevance.isEmpty() && context.isEmpty() && accuracy.isEmpty() && basedOnUrl.isEmpty()) {
+            if (existing != null) ref.delete().await()
+            return
+        }
+        val now = nowIsoMillis()
+        val payload = hashMapOf<String, Any>(
+            "promiseId" to promiseId,
+            "sourceKey" to (existing?.sourceKey ?: SourceKeys.key(url)),
+            "sourceUrl" to url,
+            "ownerId" to user.uid,
+            "relevance" to relevance,
+            "context" to context,
+            "accuracy" to accuracy,
+            "basedOnUrl" to basedOnUrl,
+            "isPublic" to true,
+            "createdAt" to (existing?.createdAt ?: now),
+            "updatedAt" to now,
+        )
+        ref.set(payload).await()
+    }
+
     suspend fun toggleEndorsement(
         user: FirebaseUser,
         promiseId: String,
@@ -667,6 +737,7 @@ private val PROMISE_CHILD_COLLECTIONS = listOf(
     "story_events",
     "story_records",
     "investigations",
+    "source_ratings",
 )
 
 // Firestore allows at most 500 writes in one batch.

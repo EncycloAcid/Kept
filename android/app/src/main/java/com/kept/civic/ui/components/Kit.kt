@@ -59,6 +59,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -66,6 +67,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -522,10 +526,23 @@ fun PillTabs(
     modifier: Modifier = Modifier,
     contentPadding: Dp = KeptSpace.screen,
 ) {
+    val scroll = rememberScrollState()
+    val bounds = remember(labels) { mutableMapOf<Int, IntRange>() }
+    val edgePx = with(LocalDensity.current) { (contentPadding + 24.dp).roundToPx() }
+    // Keep the selected tab in view, e.g. when another part of the page switches tabs.
+    LaunchedEffect(selectedIndex, scroll.maxValue) {
+        val r = bounds[selectedIndex] ?: return@LaunchedEffect
+        val viewport = scroll.viewportSize
+        if (viewport == 0) return@LaunchedEffect
+        when {
+            r.first - edgePx < scroll.value -> scroll.animateScrollTo((r.first - edgePx).coerceAtLeast(0))
+            r.last + edgePx > scroll.value + viewport -> scroll.animateScrollTo(r.last + edgePx - viewport)
+        }
+    }
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .horizontalScroll(rememberScrollState())
+            .horizontalScroll(scroll)
             .padding(horizontal = contentPadding),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
@@ -533,6 +550,10 @@ fun PillTabs(
             val selected = index == selectedIndex
             Box(
                 modifier = Modifier
+                    .onGloballyPositioned { c ->
+                        val x = c.positionInParent().x.toInt()
+                        bounds[index] = x..(x + c.size.width)
+                    }
                     .clip(CircleShape)
                     .background(if (selected) KeptColors.InkPrimary else Color.Transparent)
                     .clickable { onSelect(index) }

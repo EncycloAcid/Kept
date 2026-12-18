@@ -33,9 +33,12 @@ import com.kept.civic.model.PoliticianBio
 import com.kept.civic.model.PoliticianRecord
 import com.kept.civic.model.PoliticianRecordType
 import com.kept.civic.model.PromiseStatus
+import com.kept.civic.model.RatingDimension
 import com.kept.civic.model.RelatedStoryLink
 import com.kept.civic.model.RelationshipEdge
 import com.kept.civic.model.RoleFilter
+import com.kept.civic.model.SourceKeys
+import com.kept.civic.model.SourceRating
 import com.kept.civic.model.SourceVerification
 import com.kept.civic.model.StatusFilter
 import com.kept.civic.model.StoryActor
@@ -74,6 +77,9 @@ data class KeptUiState(
     val shuffleVersion: Int = 0,
     val snackbarMessage: String? = null,
     val uploadingPhoto: Boolean = false,
+    /** Ratings for the sources of the story that's open ([sourceRatingsPromiseId]). */
+    val sourceRatings: List<SourceRating> = emptyList(),
+    val sourceRatingsPromiseId: String? = null,
 ) {
     val endorsedIds: Set<String>
         get() {
@@ -429,6 +435,7 @@ class KeptViewModel(
     private var recordsListener: ListenerRegistration? = null
     private var politicianRecordsListener: ListenerRegistration? = null
     private var investigationsListener: ListenerRegistration? = null
+    private var sourceRatingsListener: ListenerRegistration? = null
 
     private val authListener = FirebaseAuth.AuthStateListener { firebaseAuth ->
         val nextUser = firebaseAuth.currentUser
@@ -514,6 +521,7 @@ class KeptViewModel(
         recordsListener?.remove()
         politicianRecordsListener?.remove()
         investigationsListener?.remove()
+        sourceRatingsListener?.remove()
         super.onCleared()
     }
 
@@ -633,6 +641,79 @@ class KeptViewModel(
     fun signOut() {
         repo.auth.signOut()
         showMessage("Signed out")
+    }
+
+    /** Starts listening to the source ratings of one story; call when a story opens. */
+    fun watchSourceRatings(promiseId: String) {
+        if (_uiState.value.sourceRatingsPromiseId == promiseId && sourceRatingsListener != null) return
+        sourceRatingsListener?.remove()
+        _uiState.update { it.copy(sourceRatings = emptyList(), sourceRatingsPromiseId = promiseId) }
+        sourceRatingsListener = repo.observeSourceRatings(promiseId) { list ->
+            _uiState.update { current ->
+                if (current.sourceRatingsPromiseId == promiseId) current.copy(sourceRatings = list) else current
+            }
+        }
+    }
+
+    /** Stops listening, unless another story has started listening since. */
+    fun stopWatchingSourceRatings(promiseId: String) {
+        if (_uiState.value.sourceRatingsPromiseId != promiseId) return
+        sourceRatingsListener?.remove()
+        sourceRatingsListener = null
+        _uiState.update { it.copy(sourceRatings = emptyList(), sourceRatingsPromiseId = null) }
+    }
+
+    private fun myRating(promiseId: String, sourceUrl: String, uid: String): SourceRating? {
+        val docId = SourceKeys.ratingDocId(promiseId, sourceUrl, uid)
+        return _uiState.value.sourceRatings.firstOrNull { it.id == docId }
+    }
+
+    /** Sets one answer on the user's rating of a source; picking the same answer again clears it. */
+    fun rateSource(activity: Activity, promiseId: String, sourceUrl: String, dimension: RatingDimension, choice: String) {
+        viewModelScope.launch {
+            val activeUser = ensureSignedIn(activity) ?: return@launch
+            val existing = myRating(promiseId, sourceUrl, activeUser.uid)
+            val current = existing?.valueFor(dimension).orEmpty()
+            val next = if (current == choice) "" else choice
+            fun pick(d: RatingDimension) = if (d == dimension) next else existing?.valueFor(d).orEmpty()
+            try {
+                repo.saveSourceRating(
+                    user = activeUser,
+                    promiseId = promiseId,
+                    sourceUrl = sourceUrl,
+                    relevance = pick(RatingDimension.RELEVANCE),
+                    context = pick(RatingDimension.CONTEXT),
+                    accuracy = pick(RatingDimension.ACCURACY),
+                    basedOnUrl = existing?.basedOnUrl.orEmpty(),
+                    existing = existing,
+                )
+            } catch (err: Exception) {
+                showMessage(err.localizedMessage ?: "Could not save your rating.")
+            }
+        }
+    }
+
+    /** Records (or clears, with a blank link) the original report the user says a source is based on. */
+    suspend fun setSourceOrigin(activity: Activity, promiseId: String, sourceUrl: String, basedOnUrl: String): Boolean {
+        val activeUser = ensureSignedIn(activity) ?: return false
+        val existing = myRating(promiseId, sourceUrl, activeUser.uid)
+        return try {
+            repo.saveSourceRating(
+                user = activeUser,
+                promiseId = promiseId,
+                sourceUrl = sourceUrl,
+                relevance = existing?.relevance.orEmpty(),
+                context = existing?.context.orEmpty(),
+                accuracy = existing?.accuracy.orEmpty(),
+                basedOnUrl = basedOnUrl,
+                existing = existing,
+            )
+            showMessage(if (basedOnUrl.isBlank()) "Original report removed" else "Original report saved")
+            true
+        } catch (err: Exception) {
+            showMessage(err.localizedMessage ?: "Could not save the original report.")
+            false
+        }
     }
 
     fun toggleEndorse(activity: Activity, promiseId: String) {

@@ -59,12 +59,18 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.kept.civic.data.CoverageAnalysis
+import com.kept.civic.data.Perspective
+import com.kept.civic.data.SourceAssessment
 import com.kept.civic.model.ActorRoleType
 import com.kept.civic.model.CivicPromise
 import com.kept.civic.model.CommunityInvestigation
 import com.kept.civic.model.InvestigationType
 import com.kept.civic.model.PromiseStatus
+import com.kept.civic.model.RatingDimension
 import com.kept.civic.model.RelatedStoryLink
+import com.kept.civic.model.SourceKeys
+import com.kept.civic.model.SourceRating
 import com.kept.civic.model.SourceVerification
 import com.kept.civic.model.StoryActor
 import com.kept.civic.model.StoryEvent
@@ -82,6 +88,7 @@ enum class StoryTab(val label: String) {
     PEOPLE("People"),
     MONEY("Money"),
     EVIDENCE("Evidence"),
+    SOURCES("Sources"),
     COMMUNITY("Community"),
 }
 
@@ -123,6 +130,10 @@ fun StoryScreen(
     onDeleteInvestigation: (String) -> Unit,
     openRequest: Int = 0,
     previewTab: StoryTab? = null,
+    sourceRatings: List<SourceRating> = emptyList(),
+    onRateSource: (sourceUrl: String, RatingDimension, String) -> Unit = { _, _, _ -> },
+    onSaveSourceOrigin: suspend (sourceUrl: String, basedOnUrl: String) -> Boolean = { _, _ -> false },
+    previewSourceUrl: String? = null,
 ) {
     val context = LocalContext.current
     val isSignedIn = currentUserId != null
@@ -143,6 +154,21 @@ fun StoryScreen(
     }
     val laws = remember(records) { records.filter { it.recordType == StoryRecordType.LAW_POLICY } }
     val funding = remember(records) { records.filter { it.recordType == StoryRecordType.FUNDING } }
+
+    val sources = remember(promise, verifications, actors, events, records, investigations) {
+        CoverageAnalysis.storySources(promise, verifications, actors, events, records, investigations)
+    }
+    val assessments = remember(sources, sourceRatings) { CoverageAnalysis.assessAll(sources, sourceRatings) }
+    val perspectiveCounts = remember(sources) { CoverageAnalysis.perspectiveCounts(sources) }
+    var openSourceKey by remember(promise.id, openRequest) {
+        mutableStateOf(previewSourceUrl?.let { SourceKeys.key(it) })
+    }
+    // Every source in the story opens its source sheet (identity + community ratings) first.
+    fun showSource(url: String) {
+        if (url.isBlank()) return
+        val key = SourceKeys.key(url)
+        if (sources.any { it.key == key }) openSourceKey = key else context.openUrl(url)
+    }
 
     val listState = remember(promise.id) { LazyListState() }
     val collapsed by remember { derivedStateOf { listState.firstVisibleItemIndex > 0 } }
@@ -182,10 +208,12 @@ fun StoryScreen(
                             counts = listOf(
                                 actors.size to "involved",
                                 events.size to if (events.size == 1) "step" else "steps",
-                                (verifications.size + 1) to if (verifications.isEmpty()) "source" else "sources",
+                                sources.size to if (sources.size == 1) "source" else "sources",
                             ),
                             relatedStories = relatedStories,
-                            onOpenSource = { context.openUrl(promise.sourceUrl) },
+                            perspectiveCounts = perspectiveCounts,
+                            onOpenSources = { tab = StoryTab.SOURCES; openForm = OpenForm.NONE },
+                            onOpenSource = { showSource(promise.sourceUrl) },
                             onOpenRelatedStory = onOpenRelatedStory,
                         )
 
@@ -206,7 +234,7 @@ fun StoryScreen(
                                 RecordCard(
                                     record = rec,
                                     canDelete = canDelete(rec.ownerId, rec.isSeedFallback),
-                                    onOpen = { context.openUrl(rec.sourceUrl) },
+                                    onOpen = { showSource(rec.sourceUrl) },
                                     onDelete = { onDeleteRecord(rec.id) },
                                 )
                             }
@@ -229,7 +257,7 @@ fun StoryScreen(
                                         event = event,
                                         isLast = idx == events.lastIndex,
                                         canDelete = canDelete(event.ownerId, event.isSeedFallback),
-                                        onOpenSource = { context.openUrl(event.sourceUrl) },
+                                        onOpenSource = { showSource(event.sourceUrl) },
                                         onDelete = { onDeleteEvent(event.id) },
                                     )
                                 }
@@ -254,7 +282,7 @@ fun StoryScreen(
                                         actor = actor,
                                         canDelete = canDelete(actor.ownerId, actor.isSeedFallback),
                                         onOpen = { onOpenActorProfile(actor.name) },
-                                        onOpenSource = { context.openUrl(actor.sourceUrl) },
+                                        onOpenSource = { showSource(actor.sourceUrl) },
                                         onDelete = { onDeleteActor(actor.id) },
                                     )
                                 }
@@ -285,7 +313,7 @@ fun StoryScreen(
                                 FundingCard(
                                     record = rec,
                                     canDelete = canDelete(rec.ownerId, rec.isSeedFallback),
-                                    onOpen = { context.openUrl(rec.sourceUrl) },
+                                    onOpen = { showSource(rec.sourceUrl) },
                                     onOpenRecipient = onOpenActorProfile,
                                     onDelete = { onDeleteRecord(rec.id) },
                                 )
@@ -308,7 +336,7 @@ fun StoryScreen(
                                 RecordCard(
                                     record = rec,
                                     canDelete = canDelete(rec.ownerId, rec.isSeedFallback),
-                                    onOpen = { context.openUrl(rec.sourceUrl) },
+                                    onOpen = { showSource(rec.sourceUrl) },
                                     onDelete = { onDeleteRecord(rec.id) },
                                 )
                             }
@@ -341,7 +369,7 @@ fun StoryScreen(
                                     meta = "${ver.authorName} · ${formatShortDate(ver.createdAt)}",
                                     domain = ver.sourceDomain,
                                     canDelete = currentUserId != null && currentUserId == ver.ownerId,
-                                    onOpen = { context.openUrl(ver.sourceUrl) },
+                                    onOpen = { showSource(ver.sourceUrl) },
                                     onDelete = { onDeleteVerification(ver.id) },
                                 )
                             }
@@ -352,10 +380,22 @@ fun StoryScreen(
                                 meta = "${promise.authorName} · ${formatShortDate(promise.createdAt)}",
                                 domain = promise.sourceDomain,
                                 canDelete = false,
-                                onOpen = { context.openUrl(promise.sourceUrl) },
+                                onOpen = { showSource(promise.sourceUrl) },
                                 onDelete = {},
                             )
                         }
+
+                        StoryTab.SOURCES -> SourcesTabContent(
+                            sources = sources,
+                            assessments = assessments,
+                            observations = remember(sources, assessments) {
+                                CoverageAnalysis.observations(sources, assessments)
+                            },
+                            blindspots = remember(sources, assessments, records, events, verifications, investigations) {
+                                CoverageAnalysis.blindspots(sources, assessments, records, events, verifications, investigations)
+                            },
+                            onOpenSource = { openSourceKey = it.key },
+                        )
 
                         StoryTab.COMMUNITY -> CommunityInvestigationsSection(
                             currentPromiseId = promise.id,
@@ -366,6 +406,7 @@ fun StoryScreen(
                             onAddInvestigation = onAddInvestigation,
                             onReviseInvestigation = onReviseInvestigation,
                             onDeleteInvestigation = onDeleteInvestigation,
+                            onOpenSource = ::showSource,
                         )
                     }
                 }
@@ -394,6 +435,24 @@ fun StoryScreen(
                 container = if (collapsed) KeptColors.Surface else KeptColors.GlassDark,
             )
         }
+    }
+
+    val sheetSource = sources.firstOrNull { it.key == openSourceKey }
+    if (sheetSource != null) {
+        val mine = currentUserId?.let { uid ->
+            val docId = SourceKeys.ratingDocId(promise.id, sheetSource.url, uid)
+            sourceRatings.firstOrNull { it.id == docId }
+        }
+        SourceSheet(
+            source = sheetSource,
+            assessment = assessments[sheetSource.key] ?: SourceAssessment.EMPTY,
+            mine = mine,
+            isSignedIn = isSignedIn,
+            onRate = { dimension, value -> onRateSource(sheetSource.url, dimension, value) },
+            onSaveOrigin = { basedOn -> onSaveSourceOrigin(sheetSource.url, basedOn) },
+            onOpenUrl = { context.openUrl(it) },
+            onDismiss = { openSourceKey = null },
+        )
     }
 }
 
@@ -448,6 +507,8 @@ private fun OverviewTab(
     promise: CivicPromise,
     counts: List<Pair<Int, String>>,
     relatedStories: List<RelatedStoryLink>,
+    perspectiveCounts: Map<Perspective, Int>,
+    onOpenSources: () -> Unit,
     onOpenSource: () -> Unit,
     onOpenRelatedStory: (String) -> Unit,
 ) {
@@ -476,6 +537,7 @@ private fun OverviewTab(
             }
         }
     }
+    KeptPerspectiveCard(perspectiveCounts, onOpen = onOpenSources)
     if (relatedStories.isNotEmpty()) {
         Spacer(Modifier.height(KeptSpace.s))
         SectionHeader("Related")

@@ -25,6 +25,12 @@ rules_version = '2';
 // - Collection politician_records/{recordId}:
 //   actorName, actorKey, ownerId, authorName, entryType (vote_record|public_statement|office_history|position),
 //   title, metaLabel, summary, sourceUrl, sourceTitle, sourceDomain, isPublic, createdAt
+// - Collection source_ratings/{ratingId} (ID: {promiseId}_{sourceKey}_{ownerId}):
+//   promiseId, sourceKey (20 hex chars: SHA-256 of the normalized link), sourceUrl, ownerId,
+//   relevance (''|relevant|partly|not_relevant), context (''|full|needs_context|misleading),
+//   accuracy (''|accurate|partly|inaccurate), basedOnUrl ('' or a link), isPublic, createdAt, updatedAt
+//   No name is stored. An outlet's political perspective is never stored here: it is a fixed label
+//   in the app and has no part in these ratings.
 //
 // Access Matrix:
 // - promises, verifications, story_actors, story_events, story_records, investigations, politician_records:
@@ -40,6 +46,12 @@ rules_version = '2';
 //   create: authenticated user with endorsementId == promiseId + '_' + request.auth.uid, ownerId == request.auth.uid,
 //           isPublic == true, parent promise public, strict schema
 //   update: denied (immutable toggle)
+//   delete: owner only, or the promise's owner inside the batched write that deletes the promise
+// - source_ratings (one per person per source per story):
+//   get, list: public when resource.data.isPublic == true (no PII)
+//   create: authenticated user, ratingId == promiseId + '_' + sourceKey + '_' + request.auth.uid,
+//           ownerId == request.auth.uid, at least one answer, parent promise public, strict schema
+//   update: owner only, with promiseId/sourceKey/sourceUrl/ownerId/isPublic/createdAt locked
 //   delete: owner only, or the promise's owner inside the batched write that deletes the promise
 
 service cloud.firestore {
@@ -335,6 +347,31 @@ service cloud.firestore {
         && isValidIsoTimestamp(data.updatedAt);
     }
 
+    function isValidSourceRating(data) {
+      return data.keys().hasAll([
+          'promiseId', 'sourceKey', 'sourceUrl', 'ownerId', 'relevance', 'context', 'accuracy',
+          'basedOnUrl', 'isPublic', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'promiseId', 'sourceKey', 'sourceUrl', 'ownerId', 'relevance', 'context', 'accuracy',
+          'basedOnUrl', 'isPublic', 'createdAt', 'updatedAt'
+        ])
+        && data.promiseId is string && data.promiseId.size() >= 1 && data.promiseId.size() <= 128
+        && data.promiseId.matches("^[a-zA-Z0-9_-]+$")
+        && data.sourceKey is string && data.sourceKey.matches("^[a-f0-9]{20}$")
+        && isValidUrl(data.sourceUrl)
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && data.relevance is string && data.relevance in ['', 'relevant', 'partly', 'not_relevant']
+        && data.context is string && data.context in ['', 'full', 'needs_context', 'misleading']
+        && data.accuracy is string && data.accuracy in ['', 'accurate', 'partly', 'inaccurate']
+        && data.basedOnUrl is string
+        && (data.basedOnUrl == '' || (isValidUrl(data.basedOnUrl) && data.basedOnUrl != data.sourceUrl))
+        && (data.relevance != '' || data.context != '' || data.accuracy != '' || data.basedOnUrl != '')
+        && data.isPublic == true
+        && isValidIsoTimestamp(data.createdAt)
+        && isValidIsoTimestamp(data.updatedAt);
+    }
+
     function isValidPoliticianRecord(data) {
       return data.keys().hasAll([
           'actorName', 'actorKey', 'ownerId', 'authorName', 'entryType',
@@ -485,6 +522,20 @@ service cloud.firestore {
         && isValidPoliticianRecord(request.resource.data)
         && areImmutableFieldsUnchanged(['actorName', 'actorKey', 'ownerId', 'authorName', 'isPublic', 'createdAt']);
       allow delete: if isOwner(resource.data.ownerId);
+    }
+
+    match /source_ratings/{ratingId} {
+      allow get, list: if resource.data.isPublic == true;
+      allow create: if isAuthenticated()
+        && isValidSourceRating(request.resource.data)
+        && request.resource.data.ownerId == request.auth.uid
+        && ratingId == request.resource.data.promiseId + '_' + request.resource.data.sourceKey + '_' + request.auth.uid
+        && isPublicPromise(request.resource.data.promiseId);
+      allow update: if isOwner(resource.data.ownerId)
+        && isValidSourceRating(request.resource.data)
+        && areImmutableFieldsUnchanged(['promiseId', 'sourceKey', 'sourceUrl', 'ownerId', 'isPublic', 'createdAt']);
+      allow delete: if isOwner(resource.data.ownerId)
+        || isDeletingOwnPromise(resource.data.promiseId);
     }
 
     match /{document=**} {

@@ -51,3 +51,21 @@ Reading the people, amounts and dates *inside* an article (to build a timeline o
 
 ## Built-in Story Sources
 The people, timelines, statements, laws and money in the eight built-in stories live in `SeedStoryCatalog.kt` and `SeedPoliticianCatalog.kt`. Every entry links to a real page, official records first and then news reports, and every number shown appears on the linked page. They were checked in December 2026. Where sources disagree, the entry says so. The promise documents themselves (headline, status) are stored in Firestore. The app shows a checked main source for each built-in promise in place of whatever link the document holds.
+
+## Source Ratings, Kept Perspective and Blindspots
+Tapping any source in a story opens it in a sheet with two separate panels:
+
+- **Source identity**: the outlet's perspective (Left, Center, Right, Official record, Independent or Not rated) and its type (government, wire service, local news, public radio and so on). These labels come from a fixed, documented list in `OutletDirectory.kt`:
+  1. *Official record*: government and public-agency sites (.gov, .mil, gov.xx, gouv.xx, and listed public bodies).
+  2. *Left / Center / Right*: only when AllSides publishes a rating for the outlet's online news. Lean Left counts as Left and Lean Right as Right. The ratings were checked in December 2026. A network's rating covers its own news site, not stations it owns.
+  3. *Independent*: a nonprofit or member-supported newsroom (public radio and TV, nonprofit news) with no published rating in the list.
+  4. *Not rated*: everything else. Kept doesn't guess.
+- **Community assessment**: people rate *Relevance*, *Context* and *Accuracy* separately, one rating per person per source, and can change or clear it any time. Ratings are stored in the `source_ratings` collection without names.
+
+Perspective labels describe the outlet, never one article, and they play no part in the ratings. The ratings never change the labels.
+
+Every story has a **Sources** tab. **Kept Perspective** ("Explore how different sources report the same promise") counts the story's sources by perspective and lists coverage observations worked out by fixed rules. **Blindspots** shows which perspectives cover the story and which don't, disputed facts (challenges, corrections and sources whose accuracy raters question), sources that trace back to the same original report (people can name the report a source is based on), and missing information. It says plainly that low coverage doesn't mean a story was suppressed.
+
+The counts only include sources people have added. Finding coverage automatically across outlets would need a news search service (for example GDELT or a paid news API) and a small server to call it. That is not built yet.
+
+Update the list in `OutletDirectory.kt` when an outlet's published rating changes; `CoverageAnalysisTest` checks that every built-in source is listed.

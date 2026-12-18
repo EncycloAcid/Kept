@@ -17,6 +17,7 @@ import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -208,7 +209,14 @@ private fun KeptAndroidApp(
             onDeleteEvent = vm::deleteStoryEvent,
             onDeleteRecord = vm::deleteStoryRecord,
             onDeleteInvestigation = vm::deleteInvestigation,
+            sourceRatings = if (state.sourceRatingsPromiseId == promise.id) state.sourceRatings else emptyList(),
+            onRateSource = { url, dimension, value -> vm.rateSource(activity, promise.id, url, dimension, value) },
+            onSaveSourceOrigin = { url, basedOn -> vm.setSourceOrigin(activity, promise.id, url, basedOn) },
         )
+        DisposableEffect(promise.id) {
+            vm.watchSourceRatings(promise.id)
+            onDispose { vm.stopWatchingSourceRatings(promise.id) }
+        }
     }
 
     // Explore page

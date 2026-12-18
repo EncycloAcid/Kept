@@ -73,8 +73,10 @@ fun CommunityInvestigationsSection(
         changeNote: String,
     ) -> Boolean,
     onDeleteInvestigation: (String) -> Unit,
+    onOpenSource: ((String) -> Unit)? = null,
 ) {
     val context = LocalContext.current
+    val openSource: (String) -> Unit = onOpenSource ?: { context.openUrl(it) }
     var showAddForm by remember(currentPromiseId) { mutableStateOf(false) }
     var filter by remember(currentPromiseId) { mutableStateOf<InvestigationType?>(null) }
     val otherPromises = remember(allPromises, currentPromiseId) { allPromises.filter { it.id != currentPromiseId } }
@@ -111,7 +113,7 @@ fun CommunityInvestigationsSection(
             investigation = inv,
             linkedPromise = inv.relatedPromiseId.takeIf { it.isNotEmpty() }?.let { promisesById[it] },
             canEdit = !inv.isSeedFallback && currentUserId != null && currentUserId == inv.ownerId,
-            onOpenSource = { context.openUrl(inv.sourceUrl) },
+            onOpenSource = { openSource(inv.sourceUrl) },
             onOpenRelatedStory = { onOpenRelatedStory(inv.relatedPromiseId) },
             onRevise = { title, body, url, srcTitle, domain, note ->
                 onReviseInvestigation(inv, title, body, url, srcTitle, domain, note)
