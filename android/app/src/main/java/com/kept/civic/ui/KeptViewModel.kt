@@ -13,11 +13,13 @@ import com.kept.civic.data.PhotoPrep
 import com.kept.civic.data.PromiseEndorsement
 import com.kept.civic.data.SeedPoliticianCatalog
 import com.kept.civic.data.SeedStoryCatalog
+import com.kept.civic.model.AccuracyFinding
 import com.kept.civic.model.ActorInvolvement
 import com.kept.civic.model.ActorRoleType
 import com.kept.civic.model.BackdropKey
 import com.kept.civic.model.CivicPromise
 import com.kept.civic.model.CommunityInvestigation
+import com.kept.civic.model.ContributionReview
 import com.kept.civic.model.DiscoveryHighlight
 import com.kept.civic.model.GeoDiscoveryResult
 import com.kept.civic.model.GeoPoliticianHit
@@ -35,6 +37,12 @@ import com.kept.civic.model.PoliticianRecordType
 import com.kept.civic.model.PromiseStatus
 import com.kept.civic.model.RatingDimension
 import com.kept.civic.model.RelatedStoryLink
+import com.kept.civic.model.Reputation
+import com.kept.civic.model.ReputationScores
+import com.kept.civic.model.ResearchDepth
+import com.kept.civic.model.ReviewItem
+import com.kept.civic.model.ReviewOutcome
+import com.kept.civic.model.ReviewedCollection
 import com.kept.civic.model.RelationshipEdge
 import com.kept.civic.model.RoleFilter
 import com.kept.civic.model.SourceKeys
@@ -80,6 +88,9 @@ data class KeptUiState(
     /** Ratings for the sources of the story that's open ([sourceRatingsPromiseId]). */
     val sourceRatings: List<SourceRating> = emptyList(),
     val sourceRatingsPromiseId: String? = null,
+    /** Moderator decisions; the only source of Kept Points and reputation. */
+    val reviews: List<ContributionReview> = emptyList(),
+    val isModerator: Boolean = false,
 ) {
     val endorsedIds: Set<String>
         get() {
@@ -144,6 +155,80 @@ data class KeptUiState(
         val live = firestoreInvestigations.filter { it.promiseId == promiseId }
         return (live + seeded).sortedByDescending { it.updatedAt }
     }
+
+    /** Every live contribution people have added, in one shape a moderator can review. */
+    val reviewItems: List<ReviewItem>
+        get() {
+            val titles = allPromises.associate { it.id to it.title }
+            fun item(
+                collection: ReviewedCollection, id: String, promiseId: String, ownerId: String, author: String,
+                kind: String, title: String, detail: String, url: String, domain: String, createdAt: String,
+                suggested: ReviewOutcome,
+            ) = titles[promiseId]?.let { promiseTitle ->
+                ReviewItem(collection, id, promiseId, promiseTitle, ownerId, author, kind, title, detail, url, domain, createdAt, suggested)
+            }
+            return buildList {
+                verificationsByPromise.values.flatten().forEach { v ->
+                    item(
+                        ReviewedCollection.VERIFICATIONS, v.id, v.promiseId, v.ownerId, v.authorName,
+                        "Status check: ${v.verdict.label}", v.sourceTitle, v.note, v.sourceUrl, v.sourceDomain, v.createdAt,
+                        if (v.verdict == PromiseStatus.KEPT) ReviewOutcome.COMPLETION_EVIDENCE else ReviewOutcome.SUPPORTING_EVIDENCE,
+                    )?.let(::add)
+                }
+                firestoreActors.forEach { a ->
+                    item(
+                        ReviewedCollection.STORY_ACTORS, a.id, a.promiseId, a.ownerId, a.authorName,
+                        "Person or group: ${a.roleType.label}", a.name, a.roleSummary, a.sourceUrl, a.sourceDomain, a.createdAt,
+                        ReviewOutcome.ACCEPTED_SOURCE,
+                    )?.let(::add)
+                }
+                firestoreEvents.forEach { e ->
+                    item(
+                        ReviewedCollection.STORY_EVENTS, e.id, e.promiseId, e.ownerId, e.authorName,
+                        "Timeline: ${e.stage.label}", e.title, e.description, e.sourceUrl, e.sourceDomain, e.createdAt,
+                        ReviewOutcome.ACCEPTED_SOURCE,
+                    )?.let(::add)
+                }
+                firestoreRecords.forEach { r ->
+                    item(
+                        ReviewedCollection.STORY_RECORDS, r.id, r.promiseId, r.ownerId, r.authorName,
+                        r.recordType.label, r.title, r.summary, r.sourceUrl, r.sourceDomain, r.createdAt,
+                        if (r.recordType == StoryRecordType.FUNDING || r.recordType == StoryRecordType.LAW_POLICY) {
+                            ReviewOutcome.SUPPORTING_EVIDENCE
+                        } else {
+                            ReviewOutcome.ACCEPTED_SOURCE
+                        },
+                    )?.let(::add)
+                }
+                firestoreInvestigations.forEach { i ->
+                    item(
+                        ReviewedCollection.INVESTIGATIONS, i.id, i.promiseId, i.ownerId, i.authorName,
+                        i.contributionType.label, i.title, i.body, i.sourceUrl, i.sourceDomain, i.createdAt,
+                        when (i.contributionType) {
+                            InvestigationType.CORRECTION, InvestigationType.CLAIM_CHALLENGE -> ReviewOutcome.CORRECTION
+                            InvestigationType.MISSING_EVIDENCE, InvestigationType.STORY_CONNECTION -> ReviewOutcome.MISSING_CONTEXT
+                            InvestigationType.SOURCE_DOCUMENT -> ReviewOutcome.SUPPORTING_EVIDENCE
+                        },
+                    )?.let(::add)
+                }
+            }
+        }
+
+    val reviewsById: Map<String, ContributionReview>
+        get() = reviews.associateBy { it.id }
+
+    /** Contributions still waiting for a decision, oldest first. A moderator never reviews their own. */
+    val reviewQueue: List<ReviewItem>
+        get() {
+            val decided = reviewsById
+            val me = user?.uid
+            return reviewItems.filter { it.reviewId !in decided && it.ownerId != me }.sortedBy { it.createdAt }
+        }
+
+    fun reviewsFor(uid: String): List<ContributionReview> =
+        reviews.filter { it.contributorId == uid }.sortedByDescending { it.updatedAt }
+
+    fun reputationFor(uid: String): ReputationScores = Reputation.compute(reviewsFor(uid))
 
     fun effectiveStatusFor(promise: CivicPromise): PromiseStatus {
         return verificationsByPromise[promise.id]?.firstOrNull()?.verdict ?: promise.status
@@ -436,9 +521,13 @@ class KeptViewModel(
     private var politicianRecordsListener: ListenerRegistration? = null
     private var investigationsListener: ListenerRegistration? = null
     private var sourceRatingsListener: ListenerRegistration? = null
+    private var reviewsListener: ListenerRegistration? = null
+    private var moderatorListener: ListenerRegistration? = null
+    private var moderatorUid: String? = null
 
     private val authListener = FirebaseAuth.AuthStateListener { firebaseAuth ->
         val nextUser = firebaseAuth.currentUser
+        watchModerator(nextUser?.uid)
         _uiState.update { current ->
             current.copy(
                 user = nextUser,
@@ -509,6 +598,22 @@ class KeptViewModel(
         investigationsListener = repo.observePublicInvestigations { list ->
             _uiState.update { it.copy(firestoreInvestigations = list) }
         }
+
+        reviewsListener = repo.observePublicReviews { list ->
+            _uiState.update { it.copy(reviews = list) }
+        }
+    }
+
+    private fun watchModerator(uid: String?) {
+        if (uid == moderatorUid) return
+        moderatorListener?.remove()
+        moderatorListener = null
+        moderatorUid = uid
+        _uiState.update { it.copy(isModerator = false) }
+        if (uid == null) return
+        moderatorListener = repo.observeModerator(uid) { isMod ->
+            _uiState.update { if (it.user?.uid == uid) it.copy(isModerator = isMod) else it }
+        }
     }
 
     override fun onCleared() {
@@ -522,6 +627,8 @@ class KeptViewModel(
         politicianRecordsListener?.remove()
         investigationsListener?.remove()
         sourceRatingsListener?.remove()
+        reviewsListener?.remove()
+        moderatorListener?.remove()
         super.onCleared()
     }
 
@@ -712,6 +819,44 @@ class KeptViewModel(
             true
         } catch (err: Exception) {
             showMessage(err.localizedMessage ?: "Could not save the original report.")
+            false
+        }
+    }
+
+    /** A moderator's decision on a contribution. Returns true once saved. */
+    suspend fun submitReview(
+        activity: Activity,
+        item: ReviewItem,
+        outcome: ReviewOutcome,
+        accuracy: AccuracyFinding,
+        depth: ResearchDepth,
+        integrityConcern: Boolean,
+        reason: String,
+    ): Boolean {
+        val activeUser = ensureSignedIn(activity) ?: return false
+        if (!_uiState.value.isModerator) {
+            showMessage("Only moderators can review contributions.")
+            return false
+        }
+        if (item.ownerId == activeUser.uid) {
+            showMessage("You can't review your own contribution.")
+            return false
+        }
+        return try {
+            repo.submitReview(
+                moderator = activeUser,
+                item = item,
+                outcome = outcome,
+                accuracy = accuracy,
+                depth = depth,
+                integrityConcern = integrityConcern,
+                reason = reason,
+                existing = _uiState.value.reviewsById[item.reviewId],
+            )
+            showMessage(if (outcome.points > 0) "Accepted · +${outcome.points} Kept Points" else "Decision saved")
+            true
+        } catch (err: Exception) {
+            showMessage(err.localizedMessage ?: "Could not save the decision.")
             false
         }
     }

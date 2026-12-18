@@ -69,3 +69,38 @@ Every story has a **Sources** tab. **Kept Perspective** ("Explore how different 
 The counts only include sources people have added. Finding coverage automatically across outlets would need a news search service (for example GDELT or a paid news API) and a small server to call it. That is not built yet.
 
 Update the list in `OutletDirectory.kt` when an outlet's published rating changes; `CoverageAnalysisTest` checks that every built-in source is listed.
+
+## Kept Points and Moderation
+People earn **Kept Points** only when a moderator accepts their work. Each contribution (a status check, a person or organization, a timeline event, a record, a piece of community research) gets one decision, stored in the `reviews` collection:
+
+| Outcome | Points |
+| --- | --- |
+| Accepted source | +10 |
+| Useful supporting evidence | +15 |
+| Verified completion evidence (status checks only) | +25 |
+| Substantiated correction | +15 |
+| Missing context | +10 |
+| Duplicate source | 0 |
+| Not accepted | 0 |
+
+Votes, saves and source ratings never add or remove points. Every decision needs a written reason (10 to 500 characters), and it is public. Moderators can't review their own work. Inaccurate work can't be accepted. A decision can be revised, but never deleted: each revision adds a dated line to its history. The security rules enforce all of this, including that the stored points match the outcome.
+
+Each person also has a **reputation** in four separate scores from 0 to 100, worked out from the decisions alone (`Reputation` in `Moderation.kt`):
+
+- **Research**: how deep their accepted work is.
+- **Accuracy**: how often their work checks out. Duplicates don't count against it.
+- **Integrity**: whether they represent sources honestly. It drops sharply with any misconduct finding.
+- **Consistency**: how steady their accepted work is, month after month.
+
+Each score is an average of quality, scaled by how much evidence there is, and the scale levels off quickly, so careful work on 30 contributions outranks thin work on 500. Scores show as *Building* until five contributions have been reviewed.
+
+People see their points, scores and every decision behind them under **Account → Kept Points**.
+
+### Adding a moderator
+Moderators can only be added in the Firebase console, never from the app:
+
+1. Find the person's UID under **Authentication → Users**.
+2. In **Firestore Database** (the `kept-db` database), create a collection named `moderators` if it doesn't exist.
+3. Add a document whose ID is that UID. It can be empty; you might add a `name` field for your own records.
+
+**Account → Review queue** then appears for them while they are signed in. To remove a moderator, delete their document. Their past decisions stay.

@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.kept.civic.model.CivicPromise
 import com.kept.civic.model.GeoSelection
+import com.kept.civic.model.ReviewItem
 import com.kept.civic.model.RoleFilter
 import com.kept.civic.model.StatusFilter
 import com.kept.civic.model.defaultBackdropFor
@@ -42,9 +43,12 @@ import com.kept.civic.ui.components.ActorProfileScreen
 import com.kept.civic.ui.components.FeedScreen
 import com.kept.civic.ui.components.FilterSheet
 import com.kept.civic.ui.components.GovernmentExplorerScreen
+import com.kept.civic.ui.components.KeptPointsScreen
 import com.kept.civic.ui.components.PhotoSheet
 import com.kept.civic.ui.components.PostActionsSheet
 import com.kept.civic.ui.components.PostPromiseSheet
+import com.kept.civic.ui.components.ReviewQueueScreen
+import com.kept.civic.ui.components.ReviewSheet
 import com.kept.civic.ui.components.StoryScreen
 import com.kept.civic.ui.components.openUrl
 import com.kept.civic.ui.theme.KeptColors
@@ -89,6 +93,9 @@ private fun KeptAndroidApp(
     var accountSheetOpen by remember { mutableStateOf(false) }
     var actionsFor by remember { mutableStateOf<String?>(null) }
     var photoFor by remember { mutableStateOf<String?>(null) }
+    var pointsOpen by remember { mutableStateOf(false) }
+    var queueOpen by remember { mutableStateOf(false) }
+    var reviewing by remember { mutableStateOf<ReviewItem?>(null) }
 
     fun openStory(promiseId: String, evidence: Boolean = false) {
         storyNonce += 1
@@ -261,6 +268,43 @@ private fun KeptAndroidApp(
         )
     }
 
+    // Kept Points for the signed-in person
+    PageLayer(value = if (pointsOpen) state.user?.uid else null) { uid ->
+        val items = state.reviewItems.associateBy { it.reviewId }
+        KeptPointsScreen(
+            name = userName ?: "You",
+            scores = state.reputationFor(uid),
+            decisions = state.reviewsFor(uid),
+            titleFor = { items[it.id]?.title },
+            onBack = { pointsOpen = false },
+        )
+    }
+
+    // Moderators' review queue
+    PageLayer(value = if (queueOpen && state.isModerator) Unit else null) {
+        val decided = state.reviewsById
+        ReviewQueueScreen(
+            pending = state.reviewQueue,
+            decided = state.reviewItems
+                .mapNotNull { item -> decided[item.reviewId]?.let { item to it } }
+                .sortedByDescending { it.second.updatedAt },
+            onReview = { reviewing = it },
+            onOpenSource = { context.openUrl(it) },
+            onBack = { queueOpen = false },
+        )
+    }
+
+    reviewing?.let { item ->
+        ReviewSheet(
+            item = item,
+            existing = state.reviewsById[item.reviewId],
+            onSubmit = { outcome, accuracy, depth, concern, reason ->
+                vm.submitReview(activity, item, outcome, accuracy, depth, concern, reason)
+            },
+            onDismiss = { reviewing = null },
+        )
+    }
+
     // Sheets
     if (postSheetOpen) {
         PostPromiseSheet(
@@ -308,6 +352,11 @@ private fun KeptAndroidApp(
             onShowSaved = { vm.setRoleFilter(RoleFilter.SAVED) },
             onSignOut = vm::signOut,
             onDismiss = { accountSheetOpen = false },
+            points = state.user?.uid?.let { state.reputationFor(it).points } ?: 0,
+            onOpenPoints = { pointsOpen = true },
+            isModerator = state.isModerator,
+            queueCount = if (state.isModerator) state.reviewQueue.size else 0,
+            onOpenQueue = { queueOpen = true },
         )
     }
 

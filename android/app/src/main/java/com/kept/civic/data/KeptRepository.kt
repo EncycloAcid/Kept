@@ -11,16 +11,22 @@ import com.google.firebase.firestore.firestore
 import com.google.firebase.storage.FirebaseStorage
 import com.google.firebase.storage.StorageMetadata
 import com.kept.civic.BuildConfig
+import com.kept.civic.model.AccuracyFinding
 import com.kept.civic.model.ActorRoleType
 import com.kept.civic.model.BackdropKey
 import com.kept.civic.model.CivicPromise
 import com.kept.civic.model.CommunityInvestigation
+import com.kept.civic.model.ContributionReview
 import com.kept.civic.model.InvestigationType
 import com.kept.civic.model.OfficialRole
 import com.kept.civic.model.PolicyCategory
 import com.kept.civic.model.PoliticianRecord
 import com.kept.civic.model.PoliticianRecordType
 import com.kept.civic.model.PromiseStatus
+import com.kept.civic.model.ResearchDepth
+import com.kept.civic.model.ReviewItem
+import com.kept.civic.model.ReviewOutcome
+import com.kept.civic.model.ReviewedCollection
 import com.kept.civic.model.SourceKeys
 import com.kept.civic.model.SourceRating
 import com.kept.civic.model.SourceVerification
@@ -636,6 +642,91 @@ class KeptRepository {
 
     suspend fun deletePoliticianRecord(recordId: String) {
         db.collection("politician_records").document(recordId).delete().await()
+    }
+
+    /**
+     * Whether [uid] is a moderator: a document at moderators/{uid}, which can only be created in
+     * the Firebase console. The rules let people read only their own entry.
+     */
+    fun observeModerator(uid: String, onUpdate: (Boolean) -> Unit): ListenerRegistration {
+        return db.collection("moderators").document(uid)
+            .addSnapshotListener { snap, err ->
+                onUpdate(err == null && snap?.exists() == true)
+            }
+    }
+
+    fun observePublicReviews(onUpdate: (List<ContributionReview>) -> Unit): ListenerRegistration {
+        return db.collection("reviews")
+            .whereEqualTo("isPublic", true)
+            .addSnapshotListener { snap, err ->
+                if (err != null) return@addSnapshotListener
+                val list = snap?.documents.orEmpty().mapNotNull { doc ->
+                    val collection = ReviewedCollection.fromValue(doc.getString("itemCollection")) ?: return@mapNotNull null
+                    val outcome = ReviewOutcome.fromValue(doc.getString("outcome")) ?: return@mapNotNull null
+                    ContributionReview(
+                        id = doc.id,
+                        itemCollection = collection,
+                        itemId = doc.getString("itemId").orEmpty(),
+                        promiseId = doc.getString("promiseId").orEmpty(),
+                        contributorId = doc.getString("contributorId").orEmpty(),
+                        moderatorId = doc.getString("moderatorId").orEmpty(),
+                        outcome = outcome,
+                        accuracy = AccuracyFinding.fromValue(doc.getString("accuracy")),
+                        depth = ResearchDepth.fromValue(doc.getString("depth")),
+                        integrityConcern = doc.getBoolean("integrityConcern") ?: false,
+                        reason = doc.getString("reason").orEmpty(),
+                        contributedAt = doc.getString("contributedAt").orEmpty(),
+                        revision = (doc.getLong("revision") ?: 1L).toInt(),
+                        history = (doc.get("history") as? List<*>)?.mapNotNull { it as? String }.orEmpty(),
+                        createdAt = doc.getString("createdAt").orEmpty(),
+                        updatedAt = doc.getString("updatedAt").orEmpty(),
+                    )
+                }
+                onUpdate(list)
+            }
+    }
+
+    /**
+     * Records a moderator's decision on a contribution, or revises an earlier one. A revision
+     * keeps the earlier decision in the review's public history. Points follow the outcome.
+     */
+    suspend fun submitReview(
+        moderator: FirebaseUser,
+        item: ReviewItem,
+        outcome: ReviewOutcome,
+        accuracy: AccuracyFinding,
+        depth: ResearchDepth,
+        integrityConcern: Boolean,
+        reason: String,
+        existing: ContributionReview?,
+    ) {
+        val now = nowIsoMillis()
+        val ref = db.collection("reviews").document(item.reviewId)
+        val history = existing?.let {
+            val entry = "Rev ${it.revision} (${formatShortDate(it.updatedAt)}): ${it.outcome.label}, " +
+                "${it.accuracy.label.lowercase()}, ${it.depth.label.lowercase()}. ${it.reason}"
+            it.history + entry.take(300)
+        }.orEmpty()
+        val payload = hashMapOf<String, Any>(
+            "itemCollection" to item.collection.value,
+            "itemId" to item.id,
+            "promiseId" to item.promiseId,
+            "contributorId" to item.ownerId,
+            "moderatorId" to moderator.uid,
+            "outcome" to outcome.value,
+            "points" to outcome.points,
+            "accuracy" to accuracy.value,
+            "depth" to depth.value,
+            "integrityConcern" to integrityConcern,
+            "reason" to reason.trim(),
+            "contributedAt" to (existing?.contributedAt ?: item.createdAt),
+            "revision" to (existing?.revision?.plus(1) ?: 1),
+            "history" to history,
+            "isPublic" to true,
+            "createdAt" to (existing?.createdAt ?: now),
+            "updatedAt" to now,
+        )
+        ref.set(payload).await()
     }
 
     /** Live ratings for every source in one story. */

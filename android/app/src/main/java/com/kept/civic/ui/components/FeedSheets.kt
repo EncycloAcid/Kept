@@ -17,8 +17,10 @@ import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.outlined.AddPhotoAlternate
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.FactCheck
 import androidx.compose.material.icons.outlined.HideImage
 import androidx.compose.material.icons.outlined.Link
+import androidx.compose.material.icons.outlined.MilitaryTech
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.Shuffle
 import androidx.compose.material.icons.outlined.Verified
@@ -111,6 +113,11 @@ fun AccountSheet(
     onShowSaved: () -> Unit,
     onSignOut: () -> Unit,
     onDismiss: () -> Unit,
+    points: Int = 0,
+    onOpenPoints: () -> Unit = {},
+    isModerator: Boolean = false,
+    queueCount: Int = 0,
+    onOpenQueue: () -> Unit = {},
 ) {
     KeptSheet(onDismiss = onDismiss) {
         if (userName == null) {
@@ -130,6 +137,14 @@ fun AccountSheet(
                 }
             }
             Column {
+                MenuRow(Icons.Outlined.MilitaryTech, "Kept Points · $points", onClick = { onOpenPoints(); onDismiss() })
+                if (isModerator) {
+                    MenuRow(
+                        Icons.Outlined.FactCheck,
+                        if (queueCount > 0) "Review queue · $queueCount waiting" else "Review queue",
+                        onClick = { onOpenQueue(); onDismiss() },
+                    )
+                }
                 MenuRow(Icons.Outlined.BookmarkBorder, "Saved promises", onClick = { onShowSaved(); onDismiss() })
                 MenuRow(Icons.AutoMirrored.Rounded.Logout, "Sign out", onClick = { onSignOut(); onDismiss() }, tint = KeptColors.InkSecondary)
             }
