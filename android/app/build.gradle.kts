@@ -78,9 +78,16 @@ dependencies {
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("androidx.exifinterface:exifinterface:1.3.7")
 
+    // Reads pasted article links to fill in forms.
+    implementation("org.jsoup:jsoup:1.18.3")
+
     // Real map for Explore. Map data from OpenStreetMap, served free by OpenFreeMap (no API key).
     implementation("org.maplibre.gl:android-sdk:11.13.5")
 
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.9.0")
+
+    testImplementation("junit:junit:4.13.2")
+    // Android's built-in JSON classes are stubs in plain unit tests; this is the real implementation.
+    testImplementation("org.json:json:20240303")
 }

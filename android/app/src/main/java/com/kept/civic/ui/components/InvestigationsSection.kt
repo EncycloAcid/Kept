@@ -275,7 +275,10 @@ private fun AddInvestigationForm(
             singleLine = false,
             minLines = 2,
         )
-        SourceFields(sourceUrl, { sourceUrl = it }, sourceTitle, { sourceTitle = it })
+        SourceFields(sourceUrl, { sourceUrl = it }, sourceTitle, { sourceTitle = it }, onArticle = { a ->
+            if (title.isBlank()) title = a.title.fit(140)
+            if (body.isBlank()) body = a.description.fit(500)
+        })
         FormError(error)
         PrimaryButton(
             text = submitLabel(isSignedIn, submitting, action = "Submit"),

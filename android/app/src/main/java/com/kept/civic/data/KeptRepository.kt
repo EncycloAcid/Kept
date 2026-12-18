@@ -82,7 +82,7 @@ class KeptRepository {
                         createdAt = doc.getString("createdAt").orEmpty(),
                         updatedAt = doc.getString("updatedAt").orEmpty(),
                         imageUrl = doc.getString("imageUrl").orEmpty(),
-                    )
+                    ).let(SeedStoryCatalog::withCheckedSource)
                 }
                 onUpdate(docs)
             }

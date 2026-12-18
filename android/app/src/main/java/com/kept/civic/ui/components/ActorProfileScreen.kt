@@ -414,7 +414,11 @@ private fun AddPoliticianRecordForm(
             singleLine = false,
             minLines = 2,
         )
-        SourceFields(sourceUrl, { sourceUrl = it }, sourceTitle, { sourceTitle = it })
+        SourceFields(sourceUrl, { sourceUrl = it }, sourceTitle, { sourceTitle = it }, onArticle = { a ->
+            if (title.isBlank()) title = a.title.fit(140)
+            if (metaLabel.isBlank()) metaLabel = listOf(a.siteName, a.publishedLabel).filter { it.isNotBlank() }.joinToString(" · ").fit(100)
+            if (summary.isBlank()) summary = a.description.fit(400)
+        })
         FormError(error)
         PrimaryButton(
             text = submitLabel(isSignedIn, submitting),

@@ -90,6 +90,21 @@ fun PostPromiseSheet(
     }
 
     KeptSheet(onDismiss = onDismiss, title = "New promise") {
+        // Start from the source: Kept reads the page and fills in what it can.
+        FieldLabel("Start from a link")
+        MetaText("Paste a news article or official page. Kept fills in what it can.", maxLines = 2)
+        SourceFields(
+            url = sourceUrl,
+            onUrlChange = { sourceUrl = it },
+            title = sourceTitle,
+            onTitleChange = { sourceTitle = it },
+            onArticle = { a ->
+                if (title.isBlank()) title = a.title.fit(160)
+                if (details.isBlank()) details = a.description.fit(600)
+                if (photo == null && validateImageUrl(a.imageUrl) is UrlValidation.Valid) photo = PhotoChoice.Link(a.imageUrl)
+            },
+        )
+
         // Photo
         PhotoPickerBox(
             photo = photo,
@@ -179,15 +194,6 @@ fun PostPromiseSheet(
             label = { it.label },
             onSelect = { status = it },
             leading = { StatusDot(it) },
-        )
-
-        // Proof
-        FieldLabel("Source")
-        SourceFields(
-            url = sourceUrl,
-            onUrlChange = { sourceUrl = it },
-            title = sourceTitle,
-            onTitleChange = { sourceTitle = it },
         )
 
         FormError(error)

@@ -4,17 +4,33 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Link
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.kept.civic.data.ArticleInfo
+import com.kept.civic.data.ArticleReader
+import com.kept.civic.ui.theme.KeptColors
+import kotlinx.coroutines.delay
 import com.kept.civic.model.ActorRoleType
 import com.kept.civic.model.PromiseStatus
 import com.kept.civic.model.StoryRecordType
@@ -23,7 +39,26 @@ import com.kept.civic.model.UrlValidation
 import com.kept.civic.model.validateSourceUrl
 import kotlinx.coroutines.launch
 
-/** URL + title pair that every contribution needs, with live URL feedback. */
+private sealed interface ReadState {
+    data object Idle : ReadState
+    data object Reading : ReadState
+    data class Filled(val site: String) : ReadState
+    data object Failed : ReadState
+}
+
+/** Cuts filled-in text to a field's limit, at a word where possible. */
+internal fun String.fit(max: Int): String {
+    if (length <= max) return this
+    val cut = take(max - 1)
+    val space = cut.lastIndexOf(' ')
+    return (if (space > max / 2) cut.substring(0, space) else cut).trimEnd(' ', ',', ';', ':', '-') + "…"
+}
+
+/**
+ * URL + title pair that every contribution needs. When a link is pasted, Kept reads the page and fills in
+ * the source title, then hands the rest ([onArticle]) to the form so it can fill its own empty fields.
+ * Nothing the person already typed is replaced.
+ */
 @Composable
 fun SourceFields(
     url: String,
@@ -32,8 +67,32 @@ fun SourceFields(
     onTitleChange: (String) -> Unit,
     urlLabel: String = "Source link",
     titleLabel: String = "Source title",
+    onArticle: ((ArticleInfo) -> Unit)? = null,
 ) {
     val check = remember(url) { if (url.isBlank()) null else validateSourceUrl(url) }
+    val validUrl = (check as? UrlValidation.Valid)?.url
+    val preview = LocalInspectionMode.current
+    var readState by remember { mutableStateOf<ReadState>(ReadState.Idle) }
+    val currentTitle by rememberUpdatedState(title)
+    val setTitle by rememberUpdatedState(onTitleChange)
+    val handOff by rememberUpdatedState(onArticle)
+
+    LaunchedEffect(validUrl) {
+        if (validUrl == null || preview) {
+            readState = ReadState.Idle
+            return@LaunchedEffect
+        }
+        delay(600) // wait for the person to finish pasting or typing
+        readState = ReadState.Reading
+        ArticleReader.read(validUrl)
+            .onSuccess { info ->
+                if (currentTitle.isBlank() && info.title.isNotBlank()) setTitle(info.title.fit(140))
+                handOff?.invoke(info)
+                readState = ReadState.Filled(info.siteName)
+            }
+            .onFailure { readState = ReadState.Failed }
+    }
+
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         KeptTextField(
             value = url,
@@ -43,13 +102,35 @@ fun SourceFields(
             leadingIcon = Icons.Outlined.Link,
             keyboardType = KeyboardType.Uri,
         )
-        UrlHint(check)
+        if (check is UrlValidation.Invalid) UrlHint(check) else ReadStatus(readState)
     }
     KeptTextField(
         value = title,
         onValueChange = { if (it.length <= 140) onTitleChange(it) },
         label = titleLabel,
     )
+}
+
+@Composable
+private fun ReadStatus(state: ReadState) {
+    val (text, color) = when (state) {
+        ReadState.Idle -> return
+        ReadState.Reading -> "Reading the page…" to KeptColors.InkSecondary
+        is ReadState.Filled -> "Filled in from ${state.site}. Check it before saving." to KeptColors.Accent
+        ReadState.Failed -> "Couldn't read this page. Add the details yourself." to KeptColors.InkMuted
+    }
+    Row(
+        modifier = Modifier.padding(start = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        when (state) {
+            ReadState.Reading -> CircularProgressIndicator(Modifier.size(12.dp), color = color, strokeWidth = 1.5.dp)
+            is ReadState.Filled -> Icon(Icons.Outlined.AutoAwesome, contentDescription = null, tint = color, modifier = Modifier.size(14.dp))
+            else -> Icon(Icons.Outlined.Info, contentDescription = null, tint = color, modifier = Modifier.size(14.dp))
+        }
+        Text(text, style = MaterialTheme.typography.labelSmall, color = color)
+    }
 }
 
 @Composable
@@ -177,7 +258,11 @@ fun AddEventForm(
             singleLine = false,
             minLines = 2,
         )
-        SourceFields(sourceUrl, { sourceUrl = it }, sourceTitle, { sourceTitle = it })
+        SourceFields(sourceUrl, { sourceUrl = it }, sourceTitle, { sourceTitle = it }, onArticle = { a ->
+            if (eventDate.isBlank()) eventDate = a.publishedLabel
+            if (title.isBlank()) title = a.title.fit(140)
+            if (description.isBlank()) description = a.description.fit(400)
+        })
         FormError(error)
         PrimaryButton(
             text = submitLabel(isSignedIn, submitting),
@@ -329,7 +414,11 @@ fun AddRecordForm(
             singleLine = false,
             minLines = 2,
         )
-        SourceFields(sourceUrl, { sourceUrl = it }, sourceTitle, { sourceTitle = it })
+        SourceFields(sourceUrl, { sourceUrl = it }, sourceTitle, { sourceTitle = it }, onArticle = { a ->
+            if (title.isBlank()) title = a.title.fit(140)
+            if (subtitle.isBlank()) subtitle = listOf(a.siteName, a.publishedLabel).filter { it.isNotBlank() }.joinToString(" · ").fit(120)
+            if (summary.isBlank()) summary = a.description.fit(400)
+        })
         FormError(error)
         PrimaryButton(
             text = submitLabel(isSignedIn, submitting),
@@ -415,6 +504,7 @@ fun VerifyForm(
             title = sourceTitle,
             onTitleChange = { sourceTitle = it },
             titleLabel = "Source title or outlet",
+            onArticle = { a -> if (note.isBlank()) note = a.description.fit(500) },
         )
         KeptTextField(
             value = note,

@@ -43,3 +43,11 @@ Pasted links work as soon as the Firestore rules are deployed. Uploading from th
 Explore shows a real street map drawn with [MapLibre](https://maplibre.org/). Map data comes from [OpenStreetMap](https://www.openstreetmap.org/copyright) and is served free by [OpenFreeMap](https://openfreemap.org/), so there is no API key or account to set up. The dark map style lives in `android/app/src/main/assets/map/kept_dark.json` and is adapted from OpenFreeMap's dark style. The map needs an internet connection, and the attribution ("i") button on the map must stay visible.
 
 Each place's pin sits at the coordinates in `GeoDirectory.kt` and shows how many promises were made there.
+
+## Filling In From a Link
+Paste a news article or official page into any source field (a new promise, a timeline event, a record, a verification) and Kept reads the page on the phone to fill in the headline, a short summary, the publish date, the site name and, for new promises, a photo. It reads the page's own tags (Open Graph, JSON-LD) and falls back to the article's first paragraph. Nothing is sent to any other service. People should check what it fills in before saving. Some sites block automatic reading. Then Kept says so and the fields stay open to type in.
+
+Reading the people, amounts and dates *inside* an article (to build a timeline or money record automatically) would need an AI service or a small server. That is not built yet.
+
+## Built-in Story Sources
+The people, timelines, statements, laws and money in the eight built-in stories live in `SeedStoryCatalog.kt` and `SeedPoliticianCatalog.kt`. Every entry links to a real page, official records first and then news reports, and every number shown appears on the linked page. They were checked in December 2026. Where sources disagree, the entry says so. The promise documents themselves (headline, status) are stored in Firestore. The app shows a checked main source for each built-in promise in place of whatever link the document holds.
