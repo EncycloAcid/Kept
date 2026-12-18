@@ -41,6 +41,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -107,7 +108,14 @@ fun ActorProfileScreen(
     fun canDelete(rec: PoliticianRecord) = !rec.isSeedFallback && currentUserId != null && currentUserId == rec.ownerId
 
     val listState = remember(actorName) { LazyListState() }
-    val collapsed by remember { derivedStateOf { listState.firstVisibleItemIndex > 0 } }
+    // The bar turns solid as soon as the page moves, so the name and photo never slide under
+    // the back button; the name joins the bar once the big one has scrolled away.
+    val scrolled by remember { derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0 } }
+    val density = LocalDensity.current
+    val titleThresholdPx = with(density) { 150.dp.roundToPx() }
+    val collapsed by remember {
+        derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > titleThresholdPx }
+    }
 
     @Composable
     fun RecordForm() {
@@ -291,7 +299,7 @@ fun ActorProfileScreen(
             onBack = onBack,
             title = if (collapsed) actorName else null,
             modifier = Modifier
-                .background(if (collapsed) KeptColors.Canvas else Color.Transparent)
+                .background(if (scrolled) KeptColors.Canvas else Color.Transparent)
                 .statusBarsPadding(),
         )
     }
