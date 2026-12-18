@@ -169,14 +169,15 @@
     },
     "PoliticianRecord": {
       "title": "Factual Politician Profile Record",
-      "description": "Source-backed voting/legislative record, public statement, office history, or policy position for an official or organization.",
+      "description": "Source-backed voting/legislative record, public statement, official response, office history, or policy position for an official or organization.",
       "type": "object",
       "properties": {
         "actorName": { "type": "string", "maxLength": 100 },
         "actorKey": { "type": "string", "maxLength": 100 },
         "ownerId": { "type": "string", "maxLength": 128 },
         "authorName": { "type": "string", "maxLength": 80 },
-        "entryType": { "type": "string", "pattern": "^(vote_record|public_statement|office_history|position)$" },
+        "entryType": { "type": "string", "pattern": "^(vote_record|public_statement|response|office_history|position)$" },
+        "promiseId": { "type": "string", "maxLength": 128, "description": "Optional link to a public promise." },
         "title": { "type": "string", "maxLength": 140 },
         "metaLabel": { "type": "string", "maxLength": 100 },
         "summary": { "type": "string", "maxLength": 400 },
@@ -191,6 +192,67 @@
         "title", "metaLabel", "summary", "sourceUrl", "sourceTitle", "sourceDomain",
         "isPublic", "createdAt"
       ]
+    },
+    "SourceRating": {
+      "title": "Anonymous Community Source Assessment",
+      "description": "One assessment per user per source (ID: promiseId_sourceKey_uid) rating relevance, context, accuracy, and optional original report URL without storing names.",
+      "type": "object",
+      "properties": {
+        "promiseId": { "type": "string", "maxLength": 128 },
+        "sourceKey": { "type": "string", "pattern": "^[a-f0-9]{20}$" },
+        "sourceUrl": { "type": "string", "maxLength": 500, "pattern": "^https?://[^\\s]+$" },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "relevance": { "type": "string", "pattern": "^(|relevant|partly|not_relevant)$" },
+        "context": { "type": "string", "pattern": "^(|full|needs_context|misleading)$" },
+        "accuracy": { "type": "string", "pattern": "^(|accurate|partly|inaccurate)$" },
+        "basedOnUrl": { "type": "string", "maxLength": 500 },
+        "isPublic": { "type": "boolean" },
+        "createdAt": { "type": "string", "maxLength": 35 },
+        "updatedAt": { "type": "string", "maxLength": 35 }
+      },
+      "required": [
+        "promiseId", "sourceKey", "sourceUrl", "ownerId",
+        "relevance", "context", "accuracy", "basedOnUrl",
+        "isPublic", "createdAt", "updatedAt"
+      ]
+    },
+    "Moderator": {
+      "title": "Moderator Roster Entry",
+      "description": "Console-managed moderator document keyed by UID (self-get only; no client list or write).",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "maxLength": 80 }
+      },
+      "required": []
+    },
+    "Review": {
+      "title": "Moderator Kept Points Review",
+      "description": "Public, immutable-delete moderator decision (ID: itemCollection_itemId) awarding Kept Points and recording append-only revision history.",
+      "type": "object",
+      "properties": {
+        "itemCollection": { "type": "string", "pattern": "^(verifications|story_actors|story_events|story_records|investigations)$" },
+        "itemId": { "type": "string", "maxLength": 128 },
+        "promiseId": { "type": "string", "maxLength": 128 },
+        "contributorId": { "type": "string", "maxLength": 128 },
+        "moderatorId": { "type": "string", "maxLength": 128 },
+        "outcome": { "type": "string", "pattern": "^(accepted_source|supporting_evidence|completion_evidence|correction|missing_context|duplicate|not_accepted)$" },
+        "points": { "type": "integer" },
+        "accuracy": { "type": "string", "pattern": "^(accurate|minor_issues|inaccurate)$" },
+        "depth": { "type": "string", "pattern": "^(thorough|adequate|thin)$" },
+        "integrityConcern": { "type": "boolean" },
+        "reason": { "type": "string", "maxLength": 500 },
+        "contributedAt": { "type": "string", "maxLength": 35 },
+        "revision": { "type": "integer" },
+        "history": { "type": "array", "items": { "type": "string", "maxLength": 300 } },
+        "isPublic": { "type": "boolean" },
+        "createdAt": { "type": "string", "maxLength": 35 },
+        "updatedAt": { "type": "string", "maxLength": 35 }
+      },
+      "required": [
+        "itemCollection", "itemId", "promiseId", "contributorId", "moderatorId",
+        "outcome", "points", "accuracy", "depth", "integrityConcern", "reason",
+        "contributedAt", "revision", "history", "isPublic", "createdAt", "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -201,6 +263,9 @@
     "/story_events/{eventId}": { "schema": "StoryEvent", "description": "Chronological timeline milestones behind each promise." },
     "/story_records/{recordId}": { "schema": "StoryRecord", "description": "Statements, videos, connected laws/policies, and Follow the Money public spending records." },
     "/investigations/{investigationId}": { "schema": "CommunityInvestigation", "description": "Community investigation contributions with visible sources and append-only revision history." },
-    "/politician_records/{recordId}": { "schema": "PoliticianRecord", "description": "Factual voting/legislative records, offices held, positions, and public statements." }
+    "/politician_records/{recordId}": { "schema": "PoliticianRecord", "description": "Factual voting/legislative records, offices held, positions, responses, and public statements." },
+    "/source_ratings/{ratingId}": { "schema": "SourceRating", "description": "Anonymous community assessments of source relevance, context, and accuracy." },
+    "/moderators/{uid}": { "schema": "Moderator", "description": "Console-managed moderator roster." },
+    "/reviews/{reviewId}": { "schema": "Review", "description": "Public moderator decisions awarding Kept Points with append-only revision history." }
   }
 }

@@ -113,7 +113,8 @@ service cloud.firestore {
       return isAuthenticated()
         && promiseId is string
         && promiseId.matches("^[a-zA-Z0-9_-]+$")
-        && get(/databases/$(database)/documents/promises/$(promiseId)).data.ownerId == request.auth.uid
+        && exists(/databases/$(database)/documents/promises/$(promiseId))
+        && get(/databases/$(database)/documents/promises/$(promiseId)).data.get('ownerId', '') == request.auth.uid
         && !existsAfter(/databases/$(database)/documents/promises/$(promiseId));
     }
 
@@ -426,6 +427,7 @@ service cloud.firestore {
         && data.contributorId != request.auth.uid
         && data.outcome is string
         && pointsForOutcome(data.outcome) >= 0
+        && data.points is int
         && data.points == pointsForOutcome(data.outcome)
         && (data.outcome != 'completion_evidence' || data.itemCollection == 'verifications')
         && data.accuracy is string && data.accuracy in ['accurate', 'minor_issues', 'inaccurate']
@@ -433,7 +435,7 @@ service cloud.firestore {
         && data.depth is string && data.depth in ['thorough', 'adequate', 'thin']
         && data.integrityConcern is bool
         && data.reason is string && data.reason.size() >= 10 && data.reason.size() <= 500
-        && data.contributedAt is string
+        && isValidIsoTimestamp(data.contributedAt)
         && data.revision is int && data.revision >= 1
         && data.history is list && data.history.size() <= 50
         && data.isPublic == true
@@ -453,7 +455,7 @@ service cloud.firestore {
           'isPublic', 'createdAt', 'promiseId'
         ])
         && (!('promiseId' in data) || data.promiseId == ''
-            || (data.promiseId is string && data.promiseId.size() <= 128 && isPublicPromise(data.promiseId)))
+            || (data.promiseId is string && data.promiseId.size() <= 128 && data.promiseId.matches("^[a-zA-Z0-9_-]+$")))
         && data.actorName is string && data.actorName.size() >= 2 && data.actorName.size() <= 100
         && data.actorKey is string && data.actorKey.size() >= 2 && data.actorKey.size() <= 100
         && data.actorKey == data.actorName.lower()
@@ -588,7 +590,10 @@ service cloud.firestore {
       allow create: if isAuthenticated()
         && request.resource.data.ownerId == request.auth.uid
         && request.resource.data.isPublic == true
-        && isValidPoliticianRecord(request.resource.data);
+        && isValidPoliticianRecord(request.resource.data)
+        && (!('promiseId' in request.resource.data)
+          || request.resource.data.promiseId == ''
+          || isPublicPromise(request.resource.data.promiseId));
       allow update: if isOwner(resource.data.ownerId)
         && isValidPoliticianRecord(request.resource.data)
         && areImmutableFieldsUnchanged(['actorName', 'actorKey', 'ownerId', 'authorName', 'isPublic', 'createdAt', 'promiseId']);
@@ -638,6 +643,7 @@ service cloud.firestore {
         && (resource.data.history.size() == 0
           || request.resource.data.history[0:resource.data.history.size()] == resource.data.history)
         && request.resource.data.history[request.resource.data.history.size() - 1] is string
+        && request.resource.data.history[request.resource.data.history.size() - 1].size() >= 5
         && request.resource.data.history[request.resource.data.history.size() - 1].size() <= 300;
       allow delete: if false;
     }
