@@ -79,7 +79,23 @@ Every person or organization has a profile that connects everything Kept knows a
 - **Statements**: their **responses** (answers to a question, a challenge or a status check) and their statements and videos. A statement from a story counts only if they made it; an organization that made a promise also speaks through its officials.
 - **Record**, **Connections** and **About**: votes and laws, the connections web, and offices and positions.
 
-When someone adds a statement, response or vote to a profile, they can link it to one of that person's promises. A link is set once and can't be changed later. The rules only accept a link to a public promise. Linked statements and responses also show on the promise's story page under **What was said**. If the promise is later deleted, the entry stays on the profile without the link. All of this is built in the app from data Kept already has (`ProfileHub.kt`).
+When someone adds a statement, response or vote to a profile, they can link it to one of that person's promises. A link is set once and can't be changed later. The rules only accept a link to a public promise. Linked statements and responses also show on the promise's story page under **What was said**. If the promise is later removed, the entry keeps its link; the Kept Archive shows both. All of this is built in the app from data Kept already has (`ProfileHub.kt`).
+
+## Kept Archive
+Nothing published on Kept is deleted from the app. The **Archive** tab keeps every promise and everything documented about it: original statements, developments, status changes, statements and responses, records and corrections. Removed items stay, marked as removed. It's built from data the app already loads (`KeptArchive.kt`).
+
+- **Search** matches every word you type across titles, text, people, places, source names and years, so "Wu 2021" or "council funding" both work. Filter by kind (promises, statements, developments, status changes, records, corrections) and by year.
+- **By year**: one column per year shows how many entries it holds. Tap a year to see just that year. Entries are dated by when they happened ("Dec 2021"). Items with no date of their own say when they were added ("Added Jan 2026").
+- **Archive record**: open any promise (from the archive, or from **Archive record** on its story) to see what was promised and said at the time, every development since (oldest first, removed ones included), and where it stands today: the current status, how many sources back it, and the latest evidence.
+
+What the rules now enforce:
+
+- **Remove, never delete.** "Remove" adds `removedAt`, `removedBy` and `removalReason` and changes nothing else. It can't be undone. The item leaves the feed and stories but stays readable in the archive. A removed promise can't get new evidence, endorsements or ratings.
+- **What was published stays as published.** A promise's text, status and source can't be edited after posting (the owner can still change its photo). Other contributions can't be edited either.
+- **Revisions keep every version.** Revising a piece of community research must copy the text it replaces into `previousVersions`, exactly. The archive shows each earlier version.
+- **Moderators** can remove anyone's contribution from the review sheet, with a written public reason (10+ characters). The archive then shows only that it was removed, when, and why, not what it said.
+
+Saves (endorsements) and source ratings can still be taken back; they're reactions, not records. To erase something for legal or privacy reasons, delete the document in the Firebase console; the app can't.
 
 ## Kept Points and Moderation
 People earn **Kept Points** only when a moderator accepts their work. Each contribution (a status check, a person or organization, a timeline event, a record, a piece of community research) gets one decision, stored in the `reviews` collection:
@@ -105,7 +121,7 @@ Each person also has a **reputation** in four separate scores from 0 to 100, wor
 
 Each score is an average of quality, scaled by how much evidence there is, and the scale levels off quickly, so careful work on 30 contributions outranks thin work on 500. Scores show as *Building* until five contributions have been reviewed.
 
-People see their points, scores and every decision behind them under **Account → Kept Points**.
+People see their points, scores and every decision behind them under **You → Kept Points**.
 
 ### Adding a moderator
 Moderators can only be added in the Firebase console, never from the app:
@@ -114,4 +130,4 @@ Moderators can only be added in the Firebase console, never from the app:
 2. In **Firestore Database** (the `kept-db` database), create a collection named `moderators` if it doesn't exist.
 3. Add a document whose ID is that UID. It can be empty; you might add a `name` field for your own records.
 
-**Account → Review queue** then appears for them while they are signed in. To remove a moderator, delete their document. Their past decisions stay.
+**You → Review queue** then appears for them while they are signed in. To remove a moderator, delete their document. Their past decisions stay.

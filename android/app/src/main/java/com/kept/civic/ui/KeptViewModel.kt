@@ -9,11 +9,15 @@ import com.google.firebase.auth.OAuthProvider
 import com.google.firebase.firestore.ListenerRegistration
 import com.kept.civic.data.CoverageAnalysis
 import com.kept.civic.data.GeoDirectory
+import com.kept.civic.data.ArchiveEntry
+import com.kept.civic.data.ArchivedCollection
+import com.kept.civic.data.KeptArchive
 import com.kept.civic.data.KeptRepository
 import com.kept.civic.data.PhotoPrep
 import com.kept.civic.data.ProfileHub
 import com.kept.civic.data.ProfileHubData
 import com.kept.civic.data.PromiseEndorsement
+import com.kept.civic.data.RemovedItems
 import com.kept.civic.data.SeedPoliticianCatalog
 import com.kept.civic.data.SeedStoryCatalog
 import com.kept.civic.model.AccuracyFinding
@@ -94,6 +98,8 @@ data class KeptUiState(
     /** Moderator decisions; the only source of Kept Points and reputation. */
     val reviews: List<ContributionReview> = emptyList(),
     val isModerator: Boolean = false,
+    /** Items people removed. They're out of the feed and stories, but the Kept Archive keeps them. */
+    val removed: RemovedItems = RemovedItems(),
 ) {
     val endorsedIds: Set<String>
         get() {
@@ -263,6 +269,25 @@ data class KeptUiState(
             )
         },
     )
+
+    /**
+     * Everything ever published on Kept as Kept Archive entries: live and removed items, seeded
+     * and community ones. Built on demand; remember it against the state.
+     */
+    fun archiveEntries(): List<ArchiveEntry> {
+        val promises = allPromises + removed.promises
+        val ids = promises.map { it.id }.toSet()
+        return KeptArchive.build(
+            promises = promises,
+            verifications = verificationsByPromise.values.flatten() + removed.verifications,
+            actors = SeedStoryCatalog.actors.filter { it.promiseId in ids } + firestoreActors + removed.actors,
+            events = SeedStoryCatalog.events.filter { it.promiseId in ids } + firestoreEvents + removed.events,
+            records = SeedStoryCatalog.records.filter { it.promiseId in ids } + firestoreRecords + removed.records,
+            investigations = SeedStoryCatalog.investigations.filter { it.promiseId in ids } +
+                firestoreInvestigations + removed.investigations,
+            politicianRecords = SeedPoliticianCatalog.records + firestorePoliticianRecords + removed.politicianRecords,
+        )
+    }
 
     /** Statements, responses and votes people linked to this promise from a profile, newest first. */
     fun politicianRecordsForPromise(promiseId: String): List<PoliticianRecord> =
@@ -562,7 +587,8 @@ class KeptViewModel(
         repo.auth.addAuthStateListener(authListener)
 
         promisesListener = repo.observePublicPromises(
-            onUpdate = { incoming ->
+            onUpdate = { everything ->
+                val (removedPromises, incoming) = everything.partition { it.removal != null }
                 _uiState.update { current ->
                     val incomingIds = incoming.map { it.id }.toSet()
                     val nextOrder = if (current.feedOrderIds.isEmpty()) {
@@ -577,6 +603,7 @@ class KeptViewModel(
                         loading = false,
                         allPromises = incoming,
                         feedOrderIds = nextOrder,
+                        removed = current.removed.copy(promises = removedPromises),
                     )
                 }
             },
@@ -586,9 +613,12 @@ class KeptViewModel(
         )
 
         verificationsListener = repo.observePublicVerifications(
-            onUpdate = { list ->
+            onUpdate = { everything ->
+                val (removedList, list) = everything.partition { it.removal != null }
                 val grouped = list.groupBy { it.promiseId }
-                _uiState.update { it.copy(verificationsByPromise = grouped) }
+                _uiState.update {
+                    it.copy(verificationsByPromise = grouped, removed = it.removed.copy(verifications = removedList))
+                }
             },
             onError = { /* non-fatal */ },
         )
@@ -597,24 +627,29 @@ class KeptViewModel(
             _uiState.update { it.copy(endorsements = list) }
         }
 
-        actorsListener = repo.observePublicStoryActors { list ->
-            _uiState.update { it.copy(firestoreActors = list) }
+        actorsListener = repo.observePublicStoryActors { everything ->
+            val (removedList, list) = everything.partition { it.removal != null }
+            _uiState.update { it.copy(firestoreActors = list, removed = it.removed.copy(actors = removedList)) }
         }
 
-        eventsListener = repo.observePublicStoryEvents { list ->
-            _uiState.update { it.copy(firestoreEvents = list) }
+        eventsListener = repo.observePublicStoryEvents { everything ->
+            val (removedList, list) = everything.partition { it.removal != null }
+            _uiState.update { it.copy(firestoreEvents = list, removed = it.removed.copy(events = removedList)) }
         }
 
-        recordsListener = repo.observePublicStoryRecords { list ->
-            _uiState.update { it.copy(firestoreRecords = list) }
+        recordsListener = repo.observePublicStoryRecords { everything ->
+            val (removedList, list) = everything.partition { it.removal != null }
+            _uiState.update { it.copy(firestoreRecords = list, removed = it.removed.copy(records = removedList)) }
         }
 
-        politicianRecordsListener = repo.observePublicPoliticianRecords { list ->
-            _uiState.update { it.copy(firestorePoliticianRecords = list) }
+        politicianRecordsListener = repo.observePublicPoliticianRecords { everything ->
+            val (removedList, list) = everything.partition { it.removal != null }
+            _uiState.update { it.copy(firestorePoliticianRecords = list, removed = it.removed.copy(politicianRecords = removedList)) }
         }
 
-        investigationsListener = repo.observePublicInvestigations { list ->
-            _uiState.update { it.copy(firestoreInvestigations = list) }
+        investigationsListener = repo.observePublicInvestigations { everything ->
+            val (removedList, list) = everything.partition { it.removal != null }
+            _uiState.update { it.copy(firestoreInvestigations = list, removed = it.removed.copy(investigations = removedList)) }
         }
 
         reviewsListener = repo.observePublicReviews { list ->
@@ -1242,79 +1277,28 @@ class KeptViewModel(
         }
     }
 
-    fun deletePromise(promiseId: String) {
+    /**
+     * Takes an item out of the feed. Nothing is deleted: it stays in the Kept Archive, marked as
+     * removed. Moderators removing someone else's item must give a reason (the rules check it).
+     */
+    fun removeItem(collection: ArchivedCollection, itemId: String, reason: String = "") {
         viewModelScope.launch {
-            try {
-                repo.deletePromise(promiseId)
-                showMessage("Promise removed, along with its evidence and story details")
-            } catch (err: Exception) {
-                showMessage(err.localizedMessage ?: "Could not delete promise.")
+            val uid = _uiState.value.user?.uid
+            if (uid == null) {
+                showMessage("Sign in to remove something you added.")
+                return@launch
             }
-        }
-    }
-
-    fun deleteVerification(verificationId: String) {
-        viewModelScope.launch {
             try {
-                repo.deleteVerification(verificationId)
-                showMessage("Verification removed")
+                repo.removeItem(collection, itemId, uid, reason)
+                showMessage(
+                    if (collection == ArchivedCollection.PROMISES) {
+                        "Post removed. The Kept Archive keeps it, marked as removed."
+                    } else {
+                        "Removed. The Kept Archive keeps it, marked as removed."
+                    },
+                )
             } catch (err: Exception) {
-                showMessage(err.localizedMessage ?: "Could not delete verification.")
-            }
-        }
-    }
-
-    fun deleteStoryActor(actorId: String) {
-        viewModelScope.launch {
-            try {
-                repo.deleteStoryActor(actorId)
-                showMessage("Removed stakeholder from story")
-            } catch (err: Exception) {
-                showMessage(err.localizedMessage ?: "Could not remove stakeholder.")
-            }
-        }
-    }
-
-    fun deleteStoryEvent(eventId: String) {
-        viewModelScope.launch {
-            try {
-                repo.deleteStoryEvent(eventId)
-                showMessage("Removed timeline event")
-            } catch (err: Exception) {
-                showMessage(err.localizedMessage ?: "Could not remove timeline event.")
-            }
-        }
-    }
-
-    fun deleteStoryRecord(recordId: String) {
-        viewModelScope.launch {
-            try {
-                repo.deleteStoryRecord(recordId)
-                showMessage("Removed record from story")
-            } catch (err: Exception) {
-                showMessage(err.localizedMessage ?: "Could not remove record.")
-            }
-        }
-    }
-
-    fun deleteInvestigation(investigationId: String) {
-        viewModelScope.launch {
-            try {
-                repo.deleteInvestigation(investigationId)
-                showMessage("Removed community investigation")
-            } catch (err: Exception) {
-                showMessage(err.localizedMessage ?: "Could not remove contribution.")
-            }
-        }
-    }
-
-    fun deletePoliticianRecord(recordId: String) {
-        viewModelScope.launch {
-            try {
-                repo.deletePoliticianRecord(recordId)
-                showMessage("Removed profile record")
-            } catch (err: Exception) {
-                showMessage(err.localizedMessage ?: "Could not remove profile record.")
+                showMessage(err.localizedMessage ?: "Could not remove it.")
             }
         }
     }

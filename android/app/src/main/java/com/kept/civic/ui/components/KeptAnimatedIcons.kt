@@ -634,3 +634,60 @@ fun LucideShareIcon(
         }
     }
 }
+
+/**
+ * 11. lucide-archive (a-archive): 1.4s lid lift (0% -> 30%: up 3px; 30% -> 60%: settles with a
+ * small bounce) while the label slot redraws (40% -> 80%). Rests as the plain Lucide archive box.
+ */
+@Composable
+fun LucideArchiveIcon(
+    tint: Color,
+    modifier: Modifier = Modifier.size(24.dp),
+    loop: Boolean = false,
+    trigger: Int = 0,
+    playOnAppear: Boolean = false,
+) {
+    val p = rememberIconPhase(1400, loop = loop, trigger = trigger, playOnAppear = playOnAppear)
+    Canvas(modifier = modifier) {
+        val s = minOf(size.width, size.height) / 24f
+        val stroke = lucideStroke()
+
+        val lift = when {
+            p < 0.30f -> lerp(0f, -3f, easeOut(seg(p, 0f, 0.30f)))
+            p < 0.50f -> lerp(-3f, 0.6f, easeInOut(seg(p, 0.30f, 0.50f)))
+            p < 0.60f -> lerp(0.6f, 0f, easeOut(seg(p, 0.50f, 0.60f)))
+            else -> 0f
+        }
+        val slot = if (p >= 1f) 1f else easeOut(seg(p, 0.40f, 0.80f))
+
+        // Lid: rect x=2 y=3 w=20 h=5 rx=1
+        drawRoundRect(
+            color = tint,
+            topLeft = Offset(2f * s, (3f + lift) * s),
+            size = Size(20f * s, 5f * s),
+            cornerRadius = CornerRadius(1f * s, 1f * s),
+            style = stroke,
+        )
+        // Box: M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8
+        val box = Path().apply {
+            moveTo(4f * s, 8f * s)
+            lineTo(4f * s, 19f * s)
+            cubicTo(4f * s, 20.1f * s, 4.9f * s, 21f * s, 6f * s, 21f * s)
+            lineTo(18f * s, 21f * s)
+            cubicTo(19.1f * s, 21f * s, 20f * s, 20.1f * s, 20f * s, 19f * s)
+            lineTo(20f * s, 8f * s)
+        }
+        drawPath(box, color = tint, style = stroke)
+        // Label slot: M10 12h4, drawn from the centre out
+        val half = 2f * slot
+        if (half > 0.01f) {
+            drawLine(
+                color = tint,
+                start = Offset((12f - half) * s, 12f * s),
+                end = Offset((12f + half) * s, 12f * s),
+                strokeWidth = stroke.width,
+                cap = StrokeCap.Round,
+            )
+        }
+    }
+}

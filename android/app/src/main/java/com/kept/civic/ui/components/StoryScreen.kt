@@ -32,6 +32,7 @@ import androidx.compose.material.icons.outlined.Engineering
 import androidx.compose.material.icons.outlined.Gavel
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.Hub
+import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material.icons.outlined.Payments
 import androidx.compose.material.icons.outlined.PlayCircle
 import androidx.compose.material.icons.outlined.RecordVoiceOver
@@ -138,6 +139,8 @@ fun StoryScreen(
     previewSourceUrl: String? = null,
     /** Statements and responses linked to this promise from people's profiles. */
     profileWords: List<PoliticianRecord> = emptyList(),
+    /** Opens this promise's Kept Archive record: then and now, removed items included. */
+    onOpenArchiveRecord: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val isSignedIn = currentUserId != null
@@ -227,6 +230,7 @@ fun StoryScreen(
                             onOpenSources = { tab = StoryTab.SOURCES; openForm = OpenForm.NONE },
                             onOpenSource = { showSource(promise.sourceUrl) },
                             onOpenRelatedStory = onOpenRelatedStory,
+                            onOpenArchiveRecord = onOpenArchiveRecord,
                         )
 
                         StoryTab.TIMELINE -> {
@@ -545,6 +549,7 @@ private fun OverviewTab(
     onOpenSources: () -> Unit,
     onOpenSource: () -> Unit,
     onOpenRelatedStory: (String) -> Unit,
+    onOpenArchiveRecord: () -> Unit,
 ) {
     Text(
         text = promise.details,
@@ -572,6 +577,12 @@ private fun OverviewTab(
         }
     }
     KeptPerspectiveCard(perspectiveCounts, onOpen = onOpenSources)
+    NavRow(
+        icon = Icons.Outlined.Inventory2,
+        title = "Archive record",
+        subtitle = "What was promised, everything since, and where it stands",
+        onClick = onOpenArchiveRecord,
+    )
     if (relatedStories.isNotEmpty()) {
         Spacer(Modifier.height(KeptSpace.s))
         SectionHeader("Related")
@@ -643,7 +654,7 @@ fun RelatedStoryRow(related: RelatedStoryLink, onClick: () -> Unit) {
 }
 
 @Composable
-private fun NavRow(icon: ImageVector, title: String, subtitle: String, onClick: () -> Unit) {
+internal fun NavRow(icon: ImageVector, title: String, subtitle: String, onClick: () -> Unit) {
     KeptCard(onClick = onClick, padding = 14.dp) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(KeptSpace.m)) {
             Box(

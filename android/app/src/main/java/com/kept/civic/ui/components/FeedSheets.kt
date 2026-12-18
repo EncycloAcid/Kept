@@ -218,15 +218,16 @@ fun PostActionsSheet(
                     label = if (promise.imageUrl.isBlank()) "Add a photo" else "Change photo",
                     onClick = { onDismiss(); onChangePhoto() },
                 )
-                MenuRow(Icons.Outlined.DeleteOutline, "Delete post", onClick = { confirmDelete = true }, tint = KeptColors.ErrorRed)
+                MenuRow(Icons.Outlined.DeleteOutline, "Remove post", onClick = { confirmDelete = true }, tint = KeptColors.ErrorRed)
             }
         }
     }
     if (confirmDelete) {
         ConfirmDialog(
-            title = "Delete this post?",
-            text = "This removes the promise and everything attached to it: evidence, people, timeline and money records.",
-            confirmLabel = "Delete",
+            title = "Remove this post?",
+            text = "It leaves the feed, but it isn't erased: the Kept Archive keeps the promise and everything " +
+                "people added to it, marked as removed. No one can add to it after this. This can't be undone.",
+            confirmLabel = "Remove",
             onConfirm = { confirmDelete = false; onDismiss(); onDelete() },
             onDismiss = { confirmDelete = false },
         )

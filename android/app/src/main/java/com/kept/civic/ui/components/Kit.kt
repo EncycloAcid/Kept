@@ -60,6 +60,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -320,11 +323,12 @@ fun CircleCustomButton(
 
 @Composable
 fun DeleteIconButton(contentDescription: String, onClick: () -> Unit) {
+    var confirm by remember { mutableStateOf(false) }
     Box(
         modifier = Modifier
             .size(32.dp)
             .clip(CircleShape)
-            .clickable(onClick = onClick),
+            .clickable { confirm = true },
         contentAlignment = Alignment.Center,
     ) {
         Icon(
@@ -334,7 +338,20 @@ fun DeleteIconButton(contentDescription: String, onClick: () -> Unit) {
             modifier = Modifier.size(18.dp),
         )
     }
+    if (confirm) {
+        ConfirmDialog(
+            title = "Remove this?",
+            text = REMOVE_EXPLAINER,
+            confirmLabel = "Remove",
+            onConfirm = { confirm = false; onClick() },
+            onDismiss = { confirm = false },
+        )
+    }
 }
+
+/** What removing means, shown before anything is removed. */
+const val REMOVE_EXPLAINER =
+    "It leaves the story, but it isn't erased: the Kept Archive keeps it, marked as removed. This can't be undone."
 
 // ---------------------------------------------------------------------------------------------
 // Page structure
