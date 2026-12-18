@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -113,7 +114,13 @@ fun PostPromiseSheet(
         )
         if (photo == null) {
             if (linkEntry == null) {
-                TextAction(text = "Or paste an image link", icon = Icons.Outlined.Link, onClick = { linkEntry = "" }, color = KeptColors.InkSecondary)
+                TextAction(
+                    text = "Or paste an image link",
+                    icon = Icons.Outlined.Link,
+                    onClick = { linkEntry = "" },
+                    color = KeptColors.InkSecondary,
+                    modifier = Modifier.offset(x = (-10).dp),
+                )
             } else {
                 val check = remember(linkEntry) { linkEntry?.takeIf { it.isNotBlank() }?.let { validateImageUrl(it) } }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {

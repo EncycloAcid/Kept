@@ -6,6 +6,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -23,8 +25,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Gavel
 import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.PlayCircle
 import androidx.compose.material.icons.outlined.RecordVoiceOver
+import androidx.compose.material.icons.automirrored.outlined.Reply
 import androidx.compose.material.icons.outlined.WorkHistory
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -45,14 +47,21 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.kept.civic.data.CoverageAnalysis
+import com.kept.civic.data.HubEntry
+import com.kept.civic.data.HubEntryKind
+import com.kept.civic.data.HubGroup
+import com.kept.civic.data.ProfileHub
+import com.kept.civic.data.ProfileHubData
 import com.kept.civic.model.ActorInvolvement
+import com.kept.civic.model.CivicPromise
+import com.kept.civic.model.GraphNodeKind
+import com.kept.civic.model.PromiseStatus
 import com.kept.civic.model.ActorRoleType
 import com.kept.civic.model.PoliticianBio
 import com.kept.civic.model.PoliticianRecord
 import com.kept.civic.model.PoliticianRecordType
 import com.kept.civic.model.RelationshipEdge
-import com.kept.civic.model.StoryRecord
-import com.kept.civic.model.StoryRecordType
 import com.kept.civic.model.UrlValidation
 import com.kept.civic.model.validateSourceUrl
 import com.kept.civic.ui.theme.KeptColors
@@ -60,13 +69,21 @@ import com.kept.civic.ui.theme.KeptSpace
 import kotlinx.coroutines.launch
 
 enum class ProfileTab(val label: String) {
-    ABOUT("About"),
-    CONNECTIONS("Connections"),
+    OVERVIEW("Overview"),
     PROMISES("Promises"),
+    TIMELINE("Timeline"),
+    STATEMENTS("Statements"),
     RECORD("Record"),
+    CONNECTIONS("Connections"),
+    ABOUT("About"),
 }
 
-/** A person or organization: who they are, who they're connected to, their promises, their record. */
+/**
+ * A person or organization's hub: what they promised and where each promise stands, everything
+ * that happened on a timeline, their statements and responses, their record, who they're
+ * connected to and the sources behind it all. Facts and sources only; nobody gets a score.
+ */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ActorProfileScreen(
     actorName: String,
@@ -74,7 +91,7 @@ fun ActorProfileScreen(
     involvements: List<ActorInvolvement>,
     relationshipEdges: List<RelationshipEdge>,
     politicianRecords: List<PoliticianRecord>,
-    storyStatements: List<StoryRecord>,
+    hub: ProfileHubData,
     currentUserId: String?,
     onBack: () -> Unit,
     onExploreActor: (nextActorName: String) -> Unit,
@@ -87,25 +104,40 @@ fun ActorProfileScreen(
         sourceUrl: String,
         sourceTitle: String,
         sourceDomain: String,
+        promiseId: String,
     ) -> Boolean,
     onDeletePoliticianRecord: (String) -> Unit,
     previewTab: ProfileTab? = null,
 ) {
     val context = LocalContext.current
-    var tab by remember(actorName) { mutableStateOf(previewTab ?: ProfileTab.ABOUT) }
+    var tab by remember(actorName) { mutableStateOf(previewTab ?: ProfileTab.OVERVIEW) }
     var formType by remember(actorName) { mutableStateOf<PoliticianRecordType?>(null) }
+    var statusFilter by remember(actorName) { mutableStateOf<PromiseStatus?>(null) }
+    var timelineFilter by remember(actorName) { mutableStateOf<HubGroup?>(null) }
     fun toggleForm(type: PoliticianRecordType) {
         formType = if (formType == type) null else type
     }
+    fun open(next: ProfileTab) {
+        tab = next
+        formType = null
+    }
 
-    val promisesMade = remember(involvements) { involvements.filter { it.actor.roleType == ActorRoleType.PROMISOR } }
-    val otherStories = remember(involvements) { involvements.filter { it.actor.roleType != ActorRoleType.PROMISOR } }
-    val votes = remember(politicianRecords) { politicianRecords.filter { it.entryType == PoliticianRecordType.VOTE_RECORD } }
-    val statements = remember(politicianRecords) { politicianRecords.filter { it.entryType == PoliticianRecordType.PUBLIC_STATEMENT } }
+    val promisesMade = remember(involvements) {
+        involvements.filter { it.actor.roleType == ActorRoleType.PROMISOR }.distinctBy { it.promise.id }
+    }
+    val otherStories = remember(involvements) {
+        val made = promisesMade.map { it.promise.id }.toSet()
+        involvements.filter { it.promise.id !in made }.distinctBy { it.promise.id }
+    }
+    val promiseChoices = remember(involvements) { involvements.map { it.promise }.distinctBy { it.id } }
     val communityAbout = remember(politicianRecords) {
         politicianRecords.filter { it.entryType == PoliticianRecordType.OFFICE_HISTORY || it.entryType == PoliticianRecordType.POSITION }
     }
+    val votes = remember(hub) { hub.timeline.filter { it.kind == HubEntryKind.VOTE } }
+    val people = remember(relationshipEdges) { relationshipEdges.filter { it.targetKind != GraphNodeKind.PROMISE } }
     fun canDelete(rec: PoliticianRecord) = !rec.isSeedFallback && currentUserId != null && currentUserId == rec.ownerId
+    fun deleteFor(entry: HubEntry): (() -> Unit)? =
+        entry.record?.takeIf { canDelete(it) }?.let { rec -> { onDeletePoliticianRecord(rec.id) } }
 
     val listState = remember(actorName) { LazyListState() }
     // The bar turns solid as soon as the page moves, so the name and photo never slide under
@@ -123,13 +155,22 @@ fun ActorProfileScreen(
         AddPoliticianRecordForm(
             actorName = actorName,
             initialType = type,
+            promises = promiseChoices,
             isSignedIn = currentUserId != null,
             onClose = { formType = null },
-            onSubmit = { t, title, meta, summary, url, srcTitle, domain ->
-                onAddPoliticianRecord(t, title, meta, summary, url, srcTitle, domain).also { if (it) formType = null }
+            onSubmit = { t, title, meta, summary, url, srcTitle, domain, promiseId ->
+                onAddPoliticianRecord(t, title, meta, summary, url, srcTitle, domain, promiseId).also { if (it) formType = null }
             },
         )
     }
+
+    @Composable
+    fun Words(entry: HubEntry) = WordsCard(
+        entry = entry,
+        onOpenSource = { context.openUrl(entry.sourceUrl) },
+        onOpenPromise = onSelectStory,
+        onDelete = deleteFor(entry),
+    )
 
     FullScreenPage(onBack = onBack) {
         LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
@@ -153,10 +194,13 @@ fun ActorProfileScreen(
                             Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = KeptColors.InkSecondary)
                         }
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(KeptSpace.l)) {
-                        Stat(promisesMade.size, if (promisesMade.size == 1) "promise" else "promises")
-                        Stat(involvements.size, if (involvements.size == 1) "story" else "stories")
-                        Stat(relationshipEdges.size, if (relationshipEdges.size == 1) "connection" else "connections")
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(KeptSpace.l),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Stat(promisesMade.size, if (promisesMade.size == 1) "promise" else "promises") { open(ProfileTab.PROMISES) }
+                        Stat(people.size, if (people.size == 1) "connection" else "connections") { open(ProfileTab.CONNECTIONS) }
+                        Stat(hub.sources.size, if (hub.sources.size == 1) "source" else "sources", null)
                     }
                 }
             }
@@ -164,7 +208,7 @@ fun ActorProfileScreen(
                 PillTabs(
                     labels = ProfileTab.entries.map { it.label },
                     selectedIndex = tab.ordinal,
-                    onSelect = { tab = ProfileTab.entries[it]; formType = null },
+                    onSelect = { open(ProfileTab.entries[it]) },
                     modifier = Modifier.padding(top = KeptSpace.xl, bottom = KeptSpace.s),
                 )
             }
@@ -178,6 +222,149 @@ fun ActorProfileScreen(
                     verticalArrangement = Arrangement.spacedBy(KeptSpace.l),
                 ) {
                     when (tab) {
+                        ProfileTab.OVERVIEW -> {
+                            if (bio != null) {
+                                Text(
+                                    bio.biography,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = KeptColors.InkSecondary,
+                                    maxLines = 4,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.clickable { open(ProfileTab.ABOUT) },
+                                )
+                            }
+                            PromiseRecordCard(hub.statusCounts, onOpenStatus = { statusFilter = it; open(ProfileTab.PROMISES) })
+
+                            val latest = hub.timeline.filter { it.sortKey > 0 }.take(3)
+                            if (latest.isNotEmpty()) {
+                                SectionHeader("Latest", actionLabel = "Timeline", actionIcon = null, onAction = { open(ProfileTab.TIMELINE) })
+                                Column {
+                                    latest.forEachIndexed { i, e ->
+                                        HubTimelineRow(
+                                            entry = e,
+                                            isLast = i == latest.lastIndex,
+                                            showPromise = true,
+                                            onOpenSource = { context.openUrl(e.sourceUrl) },
+                                            onOpenPromise = onSelectStory,
+                                        )
+                                    }
+                                }
+                            }
+
+                            SectionHeader("In their words", actionLabel = "All", actionIcon = null, onAction = { open(ProfileTab.STATEMENTS) })
+                            val words = hub.responses.firstOrNull() ?: hub.statements.firstOrNull()
+                            if (words != null) Words(words) else EmptyNote("No statements or responses yet.")
+
+                            if (people.isNotEmpty()) {
+                                SectionHeader("Connected to", actionLabel = "Web", actionIcon = null, onAction = { open(ProfileTab.CONNECTIONS) })
+                                KeptCard(padding = 0.dp, spacing = 0.dp) {
+                                    people.take(4).forEachIndexed { i, edge ->
+                                        if (i > 0) Hairline(Modifier.padding(start = 68.dp))
+                                        ConnectionPreviewRow(edge, onClick = { onExploreActor(edge.targetName) })
+                                    }
+                                }
+                            }
+
+                            if (hub.sources.isNotEmpty()) {
+                                KeptPerspectiveCard(
+                                    counts = CoverageAnalysis.perspectiveCounts(hub.sources),
+                                    title = "Sources behind this profile",
+                                    subtitle = "${hub.sources.size} sources across their promises and record. Labels describe outlets, not articles.",
+                                )
+                            }
+                            MetaText("Facts and sources only. Kept doesn't score people.", maxLines = 2)
+                        }
+
+                        ProfileTab.PROMISES -> {
+                            ChoiceChips(
+                                options = listOf<PromiseStatus?>(null) + ProfileHub.STATUS_ORDER,
+                                selected = statusFilter,
+                                label = { s -> if (s == null) "All ${promisesMade.size}" else "${s.label} ${hub.statusCounts[s] ?: 0}" },
+                                onSelect = { statusFilter = it },
+                                leading = { s -> if (s != null) StatusDot(s, size = 7.dp) },
+                            )
+                            val shown = promisesMade.filter { statusFilter == null || it.effectiveStatus == statusFilter }
+                            SectionHeader("Promises made")
+                            if (shown.isEmpty()) {
+                                EmptyNote(statusFilter?.let { "No promises marked ${it.label.lowercase()}." } ?: "No promises logged yet.")
+                            }
+                            shown.forEach { item -> InvolvementRow(item, onClick = { onSelectStory(item.promise.id) }) }
+                            if (otherStories.isNotEmpty() && statusFilter == null) {
+                                Spacer(Modifier.height(KeptSpace.s))
+                                SectionHeader("Also involved in")
+                                otherStories.forEach { item -> InvolvementRow(item, onClick = { onSelectStory(item.promise.id) }) }
+                            }
+                        }
+
+                        ProfileTab.TIMELINE -> {
+                            ChoiceChips(
+                                options = listOf<HubGroup?>(null) + HubGroup.entries,
+                                selected = timelineFilter,
+                                label = { it?.label ?: "All" },
+                                onSelect = { timelineFilter = it },
+                            )
+                            val shown = hub.timeline.filter { timelineFilter == null || it.kind.group == timelineFilter }
+                            if (shown.isEmpty()) EmptyNote("Nothing here yet.")
+                            shown.groupBy { if (it.sortKey > 0) it.year.toString() else "Undated" }.forEach { (year, list) ->
+                                Text(year, style = MaterialTheme.typography.titleLarge, color = KeptColors.InkPrimary)
+                                Column {
+                                    list.forEachIndexed { i, e ->
+                                        HubTimelineRow(
+                                            entry = e,
+                                            isLast = i == list.lastIndex,
+                                            showPromise = true,
+                                            onOpenSource = { context.openUrl(e.sourceUrl) },
+                                            onOpenPromise = onSelectStory,
+                                            onDelete = deleteFor(e),
+                                        )
+                                    }
+                                }
+                            }
+                            MetaText(
+                                "Built from their promises' timelines and status checks, their statements and their record. Every line links to its source.",
+                                maxLines = 3,
+                            )
+                        }
+
+                        ProfileTab.STATEMENTS -> {
+                            SectionHeader("Responses", actionLabel = "Add", onAction = { toggleForm(PoliticianRecordType.RESPONSE) })
+                            AnimatedVisibility(formType == PoliticianRecordType.RESPONSE) { RecordForm() }
+                            if (hub.responses.isEmpty()) {
+                                EmptyNote("No responses yet. When they answer a question, a challenge or a status check, add it with a source.")
+                            }
+                            hub.responses.forEach { Words(it) }
+
+                            Spacer(Modifier.height(KeptSpace.s))
+                            SectionHeader("Statements and videos", actionLabel = "Add", onAction = { toggleForm(PoliticianRecordType.PUBLIC_STATEMENT) })
+                            AnimatedVisibility(formType == PoliticianRecordType.PUBLIC_STATEMENT) { RecordForm() }
+                            if (hub.statements.isEmpty()) EmptyNote("No statements yet.")
+                            hub.statements.forEach { Words(it) }
+                        }
+
+                        ProfileTab.RECORD -> {
+                            SectionHeader("Votes & laws", actionLabel = "Add", onAction = { toggleForm(PoliticianRecordType.VOTE_RECORD) })
+                            AnimatedVisibility(formType == PoliticianRecordType.VOTE_RECORD) { RecordForm() }
+                            if (votes.isEmpty()) EmptyNote("No votes or signed bills yet.")
+                            votes.forEach { e ->
+                                val rec = e.record ?: return@forEach
+                                PoliticianRecordCard(
+                                    record = rec,
+                                    promiseTitle = e.promiseTitle,
+                                    canDelete = canDelete(rec),
+                                    onOpen = { context.openUrl(rec.sourceUrl) },
+                                    onOpenPromise = { e.promiseId?.let(onSelectStory) },
+                                    onDelete = { onDeletePoliticianRecord(rec.id) },
+                                )
+                            }
+                        }
+
+                        ProfileTab.CONNECTIONS -> PoliticalRelationshipMap(
+                            centerName = actorName,
+                            edges = relationshipEdges,
+                            onExploreActor = onExploreActor,
+                            onOpenPromise = onSelectStory,
+                        )
+
                         ProfileTab.ABOUT -> {
                             if (bio != null) {
                                 Text(bio.biography, style = MaterialTheme.typography.bodyLarge, color = KeptColors.InkSecondary)
@@ -236,59 +423,9 @@ fun ActorProfileScreen(
                             }
                             if (communityAbout.isEmpty()) EmptyNote("Nothing added yet.")
                             communityAbout.forEach { rec ->
-                                PoliticianRecordCard(rec, canDelete(rec), onOpen = { context.openUrl(rec.sourceUrl) }, onDelete = { onDeletePoliticianRecord(rec.id) })
+                                PoliticianRecordCard(rec, null, canDelete(rec), onOpen = { context.openUrl(rec.sourceUrl) }, onOpenPromise = {}, onDelete = { onDeletePoliticianRecord(rec.id) })
                             }
                             MetaText("Facts and sources only. Kept doesn't score people.", maxLines = 2)
-                        }
-
-                        ProfileTab.CONNECTIONS -> PoliticalRelationshipMap(
-                            centerName = actorName,
-                            edges = relationshipEdges,
-                            onExploreActor = onExploreActor,
-                            onOpenPromise = onSelectStory,
-                        )
-
-                        ProfileTab.PROMISES -> {
-                            SectionHeader("Promises made")
-                            if (promisesMade.isEmpty()) EmptyNote("No promises logged yet.")
-                            promisesMade.forEach { item -> InvolvementRow(item, onClick = { onSelectStory(item.promise.id) }) }
-                            if (otherStories.isNotEmpty()) {
-                                Spacer(Modifier.height(KeptSpace.s))
-                                SectionHeader("Also involved in")
-                                otherStories.forEach { item -> InvolvementRow(item, onClick = { onSelectStory(item.promise.id) }) }
-                            }
-                        }
-
-                        ProfileTab.RECORD -> {
-                            SectionHeader("Votes & laws", actionLabel = "Add", onAction = { toggleForm(PoliticianRecordType.VOTE_RECORD) })
-                            AnimatedVisibility(formType == PoliticianRecordType.VOTE_RECORD) { RecordForm() }
-                            if (votes.isEmpty()) EmptyNote("No votes or signed bills yet.")
-                            votes.forEach { rec ->
-                                PoliticianRecordCard(rec, canDelete(rec), onOpen = { context.openUrl(rec.sourceUrl) }, onDelete = { onDeletePoliticianRecord(rec.id) })
-                            }
-                            Spacer(Modifier.height(KeptSpace.s))
-                            SectionHeader("Statements", actionLabel = "Add", onAction = { toggleForm(PoliticianRecordType.PUBLIC_STATEMENT) })
-                            AnimatedVisibility(formType == PoliticianRecordType.PUBLIC_STATEMENT) { RecordForm() }
-                            if (statements.isEmpty() && storyStatements.isEmpty()) EmptyNote("No statements yet.")
-                            statements.forEach { rec ->
-                                PoliticianRecordCard(rec, canDelete(rec), onOpen = { context.openUrl(rec.sourceUrl) }, onDelete = { onDeletePoliticianRecord(rec.id) })
-                            }
-                            storyStatements.forEach { st ->
-                                KeptCard(onClick = { context.openUrl(st.sourceUrl) }) {
-                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        Icon(
-                                            if (st.recordType == StoryRecordType.VIDEO) Icons.Outlined.PlayCircle else Icons.Outlined.RecordVoiceOver,
-                                            contentDescription = null,
-                                            tint = KeptColors.InkSecondary,
-                                            modifier = Modifier.size(16.dp),
-                                        )
-                                        MetaText(listOf(st.recordType.label, st.subtitle).filter { it.isNotBlank() }.joinToString(" · "))
-                                    }
-                                    Text(st.title, style = MaterialTheme.typography.titleSmall, color = KeptColors.InkPrimary)
-                                    Text(st.summary, style = MaterialTheme.typography.bodySmall, color = KeptColors.InkSecondary, maxLines = 4, overflow = TextOverflow.Ellipsis)
-                                    SourceLink(domain = st.sourceDomain, title = st.sourceTitle, onClick = { context.openUrl(st.sourceUrl) })
-                                }
-                            }
                         }
                     }
                 }
@@ -306,8 +443,12 @@ fun ActorProfileScreen(
 }
 
 @Composable
-private fun Stat(value: Int, label: String) {
-    Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+private fun Stat(value: Int, label: String, onClick: (() -> Unit)?) {
+    Row(
+        modifier = if (onClick != null) Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onClick) else Modifier,
+        verticalAlignment = Alignment.Bottom,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
         Text(value.toString(), style = MaterialTheme.typography.titleMedium, color = KeptColors.InkPrimary)
         Text(label, style = MaterialTheme.typography.bodySmall, color = KeptColors.InkMuted)
     }
@@ -349,10 +490,18 @@ private fun InvolvementRow(item: ActorInvolvement, onClick: () -> Unit) {
 }
 
 @Composable
-private fun PoliticianRecordCard(record: PoliticianRecord, canDelete: Boolean, onOpen: () -> Unit, onDelete: () -> Unit) {
+private fun PoliticianRecordCard(
+    record: PoliticianRecord,
+    promiseTitle: String?,
+    canDelete: Boolean,
+    onOpen: () -> Unit,
+    onOpenPromise: () -> Unit,
+    onDelete: () -> Unit,
+) {
     val icon = when (record.entryType) {
         PoliticianRecordType.VOTE_RECORD -> Icons.Outlined.Gavel
         PoliticianRecordType.PUBLIC_STATEMENT -> Icons.Outlined.RecordVoiceOver
+        PoliticianRecordType.RESPONSE -> Icons.AutoMirrored.Outlined.Reply
         PoliticianRecordType.OFFICE_HISTORY -> Icons.Outlined.WorkHistory
         PoliticianRecordType.POSITION -> Icons.Outlined.Info
     }
@@ -364,6 +513,7 @@ private fun PoliticianRecordCard(record: PoliticianRecord, canDelete: Boolean, o
         }
         Text(record.title, style = MaterialTheme.typography.titleSmall, color = KeptColors.InkPrimary)
         Text(record.summary, style = MaterialTheme.typography.bodySmall, color = KeptColors.InkSecondary, maxLines = 4, overflow = TextOverflow.Ellipsis)
+        if (promiseTitle != null) PromiseLink(promiseTitle, onClick = onOpenPromise)
         SourceLink(domain = record.sourceDomain, title = record.sourceTitle, onClick = onOpen)
     }
 }
@@ -372,17 +522,22 @@ private fun PoliticianRecordCard(record: PoliticianRecord, canDelete: Boolean, o
 private fun AddPoliticianRecordForm(
     actorName: String,
     initialType: PoliticianRecordType,
+    promises: List<CivicPromise>,
     isSignedIn: Boolean,
     onClose: () -> Unit,
-    onSubmit: suspend (PoliticianRecordType, String, String, String, String, String, String) -> Boolean,
+    onSubmit: suspend (PoliticianRecordType, String, String, String, String, String, String, String) -> Boolean,
 ) {
     val scope = rememberCoroutineScope()
     val types = when (initialType) {
         PoliticianRecordType.OFFICE_HISTORY, PoliticianRecordType.POSITION ->
             listOf(PoliticianRecordType.OFFICE_HISTORY, PoliticianRecordType.POSITION)
+        PoliticianRecordType.RESPONSE, PoliticianRecordType.PUBLIC_STATEMENT ->
+            listOf(PoliticianRecordType.RESPONSE, PoliticianRecordType.PUBLIC_STATEMENT)
         else -> listOf(initialType)
     }
     var entryType by remember(initialType) { mutableStateOf(initialType) }
+    var promiseId by remember { mutableStateOf<String?>(null) }
+    val canLink = entryType != PoliticianRecordType.OFFICE_HISTORY && entryType != PoliticianRecordType.POSITION
     var title by remember { mutableStateOf("") }
     var metaLabel by remember { mutableStateOf("") }
     var summary by remember { mutableStateOf("") }
@@ -401,6 +556,7 @@ private fun AddPoliticianRecordForm(
             label = when (entryType) {
                 PoliticianRecordType.VOTE_RECORD -> "Bill or vote"
                 PoliticianRecordType.PUBLIC_STATEMENT -> "What they said"
+                PoliticianRecordType.RESPONSE -> "What they said in response"
                 PoliticianRecordType.OFFICE_HISTORY -> "Office"
                 PoliticianRecordType.POSITION -> "Position"
             },
@@ -412,16 +568,26 @@ private fun AddPoliticianRecordForm(
             placeholder = when (entryType) {
                 PoliticianRecordType.VOTE_RECORD -> "e.g. Voted yes · Roll call #42"
                 PoliticianRecordType.OFFICE_HISTORY -> "e.g. 2018–2022"
+                PoliticianRecordType.RESPONSE -> "e.g. Press conference · Mar 2026"
                 else -> "e.g. Mar 2026"
             },
         )
         KeptTextField(
             value = summary,
             onValueChange = { if (it.length <= 400) summary = it },
-            label = "Summary",
+            label = if (entryType == PoliticianRecordType.RESPONSE) "What they were responding to" else "Summary",
             singleLine = false,
             minLines = 2,
         )
+        if (canLink && promises.isNotEmpty()) {
+            FieldLabel("About which promise? (optional)")
+            ChoiceChips(
+                options = listOf<String?>(null) + promises.map { it.id },
+                selected = promiseId,
+                label = { id -> promises.firstOrNull { it.id == id }?.title?.fit(40) ?: "None" },
+                onSelect = { promiseId = it },
+            )
+        }
         SourceFields(sourceUrl, { sourceUrl = it }, sourceTitle, { sourceTitle = it }, onArticle = { a ->
             if (title.isBlank()) title = a.title.fit(140)
             if (metaLabel.isBlank()) metaLabel = listOf(a.siteName, a.publishedLabel).filter { it.isNotBlank() }.joinToString(" · ").fit(100)
@@ -449,10 +615,11 @@ private fun AddPoliticianRecordForm(
                 if (error == null && validated is UrlValidation.Valid) {
                     submitting = true
                     scope.launch {
-                        val ok = onSubmit(entryType, cleanTitle, cleanMeta, cleanSummary, validated.url, cleanSrcTitle, validated.domain)
+                        val link = if (canLink) promiseId.orEmpty() else ""
+                        val ok = onSubmit(entryType, cleanTitle, cleanMeta, cleanSummary, validated.url, cleanSrcTitle, validated.domain, link)
                         submitting = false
                         if (ok) {
-                            title = ""; metaLabel = ""; summary = ""; sourceUrl = ""; sourceTitle = ""
+                            title = ""; metaLabel = ""; summary = ""; sourceUrl = ""; sourceTitle = ""; promiseId = null
                         }
                     }
                 }

@@ -7,9 +7,12 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.OAuthProvider
 import com.google.firebase.firestore.ListenerRegistration
+import com.kept.civic.data.CoverageAnalysis
 import com.kept.civic.data.GeoDirectory
 import com.kept.civic.data.KeptRepository
 import com.kept.civic.data.PhotoPrep
+import com.kept.civic.data.ProfileHub
+import com.kept.civic.data.ProfileHubData
 import com.kept.civic.data.PromiseEndorsement
 import com.kept.civic.data.SeedPoliticianCatalog
 import com.kept.civic.data.SeedStoryCatalog
@@ -243,14 +246,29 @@ data class KeptUiState(
         return (live + seeded).sortedByDescending { it.createdAt }
     }
 
-    fun storyStatementsForActor(actorName: String): List<StoryRecord> {
-        val promiseIds = involvementsForActorName(actorName).map { it.promise.id }.toSet()
-        return promiseIds.flatMap { pid ->
-            recordsForPromise(pid).filter {
-                it.recordType == StoryRecordType.STATEMENT || it.recordType == StoryRecordType.VIDEO
-            }
-        }
-    }
+    /** Everything the profile page connects for one person or organization. */
+    fun profileHubFor(actorName: String): ProfileHubData = ProfileHub.build(
+        actorName = actorName,
+        bio = bioForActor(actorName),
+        involvements = involvementsForActorName(actorName),
+        eventsFor = ::eventsForPromise,
+        verificationsFor = { verificationsByPromise[it].orEmpty() },
+        recordsFor = ::recordsForPromise,
+        profileRecords = politicianRecordsForActor(actorName),
+        promisesById = allPromises.associateBy { it.id },
+        storySourcesFor = { p ->
+            CoverageAnalysis.storySources(
+                p, verificationsByPromise[p.id].orEmpty(), actorsForPromise(p.id),
+                eventsForPromise(p.id), recordsForPromise(p.id), investigationsForPromise(p.id),
+            )
+        },
+    )
+
+    /** Statements, responses and votes people linked to this promise from a profile, newest first. */
+    fun politicianRecordsForPromise(promiseId: String): List<PoliticianRecord> =
+        (firestorePoliticianRecords + SeedPoliticianCatalog.records)
+            .filter { it.promiseId == promiseId }
+            .sortedByDescending { ProfileHub.dateKey(it.metaLabel) ?: ProfileHub.dateKey(it.createdAt) ?: 0 }
 
     fun involvementsForActorName(actorName: String): List<ActorInvolvement> {
         val target = actorName.trim().lowercase(Locale.US)
@@ -1142,6 +1160,7 @@ class KeptViewModel(
         sourceUrl: String,
         sourceTitle: String,
         sourceDomain: String,
+        promiseId: String = "",
     ): Boolean {
         val activeUser = ensureSignedIn(activity) ?: return false
         return try {
@@ -1155,6 +1174,7 @@ class KeptViewModel(
                 sourceUrl = sourceUrl,
                 sourceTitle = sourceTitle,
                 sourceDomain = sourceDomain,
+                promiseId = promiseId,
             )
             showMessage("Added sourced ${entryType.label.lowercase()} for $actorName")
             true

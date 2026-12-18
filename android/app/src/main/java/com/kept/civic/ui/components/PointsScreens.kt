@@ -365,9 +365,10 @@ fun ReviewSheet(
         ChoiceChips(
             options = listOf(false, true),
             selected = concern,
-            label = { if (it) "Concern: misrepresents a source or spam" else "No concern" },
+            label = { if (it) "Integrity concern" else "No concern" },
             onSelect = { concern = it },
         )
+        MetaText("Flag work that misrepresents a source, or spam. It lowers their integrity score sharply.", maxLines = 3)
 
         KeptTextField(
             value = reason,

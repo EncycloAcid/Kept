@@ -373,7 +373,8 @@ fun SectionHeader(
     onAction: (() -> Unit)? = null,
 ) {
     Row(
-        modifier = modifier.fillMaxWidth(),
+        // Same height with or without an action, so headers line up from tab to tab.
+        modifier = modifier.fillMaxWidth().heightIn(min = 36.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
@@ -423,7 +424,7 @@ fun EmptyNote(text: String, modifier: Modifier = Modifier) {
 }
 
 @Composable
-fun MetaText(text: String, modifier: Modifier = Modifier, maxLines: Int = 1) {
+fun MetaText(text: String, modifier: Modifier = Modifier, maxLines: Int = 2) {
     Text(
         text = text,
         style = MaterialTheme.typography.bodySmall,
@@ -468,13 +469,20 @@ fun SourceLink(domain: String, title: String, onClick: () -> Unit, modifier: Mod
     }
 }
 
+private val TITLE_WORDS = setOf(
+    "mayor", "governor", "gov", "senator", "sen", "rep", "representative", "president", "councilor",
+    "councilmember", "secretary", "director", "commissioner", "judge", "former", "acting", "dr", "mr", "ms", "mrs",
+    "of", "the", "and", "&",
+)
+
 /** Initials in a circle, for people and organizations. */
 @Composable
 fun Avatar(name: String, size: Dp = 40.dp, container: Color = KeptColors.SurfaceElevated) {
     val initials = remember(name) {
-        name.split(" ", "-", ".")
-            .filter { it.isNotBlank() && it.first().isLetter() }
-            .take(2)
+        val words = name.split(" ", "-", ".").filter { it.isNotBlank() && it.first().isLetter() }
+        // "Mayor Michelle Wu" reads as MW, not MM: titles aren't part of a name.
+        val named = words.filter { it.lowercase() !in TITLE_WORDS }.ifEmpty { words }
+        named.take(2)
             .joinToString("") { it.first().uppercase() }
             .ifEmpty { "•" }
     }

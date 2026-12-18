@@ -116,12 +116,17 @@ private fun PerspectiveBar(counts: Map<Perspective, Int>) {
 /** "Kept Perspective": how many of a story's sources come from each kind of outlet. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun KeptPerspectiveCard(counts: Map<Perspective, Int>, onOpen: (() -> Unit)? = null) {
+fun KeptPerspectiveCard(
+    counts: Map<Perspective, Int>,
+    onOpen: (() -> Unit)? = null,
+    title: String = "Kept Perspective",
+    subtitle: String = "Explore how different sources report the same promise.",
+) {
     KeptCard(onClick = onOpen, spacing = KeptSpace.m) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("Kept Perspective", style = MaterialTheme.typography.titleMedium, color = KeptColors.InkPrimary)
-                MetaText("Explore how different sources report the same promise.", maxLines = 2)
+                Text(title, style = MaterialTheme.typography.titleMedium, color = KeptColors.InkPrimary)
+                MetaText(subtitle, maxLines = 2)
             }
             if (onOpen != null) {
                 Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = "See sources", tint = KeptColors.InkMuted)
@@ -195,7 +200,7 @@ fun BlindspotsCard(blindspots: Blindspots) {
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Icon(Icons.Outlined.Info, contentDescription = null, tint = KeptColors.InkMuted, modifier = Modifier.size(16.dp).padding(top = 1.dp))
-            MetaText(CoverageAnalysis.NOT_SUPPRESSION, maxLines = 4)
+            MetaText(CoverageAnalysis.NOT_SUPPRESSION, maxLines = Int.MAX_VALUE)
         }
     }
 }
@@ -378,8 +383,8 @@ fun SourceSheet(
             IdentityRow("Website") {
                 Text(source.domain, style = MaterialTheme.typography.bodySmall, color = KeptColors.InkPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            MetaText(source.outlet.basis, maxLines = 4)
-            MetaText(OutletDirectory.NOT_A_SCORE, maxLines = 4)
+            MetaText(source.outlet.basis, maxLines = Int.MAX_VALUE)
+            MetaText(OutletDirectory.NOT_A_SCORE, maxLines = Int.MAX_VALUE)
         }
 
         Panel(
@@ -392,20 +397,10 @@ fun SourceSheet(
         ) {
             RatingDimension.entries.forEach { d ->
                 val result = assessment.result(d)
-                val lead = result.leading
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(d.title, style = MaterialTheme.typography.labelLarge, color = KeptColors.InkPrimary)
-                            MetaText(d.question)
-                        }
-                        if (lead != null) {
-                            Text(
-                                "${result.percent(lead)}% ${lead.label}",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = KeptColors.InkSecondary,
-                            )
-                        }
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(d.title, style = MaterialTheme.typography.labelLarge, color = KeptColors.InkPrimary)
+                        MetaText(d.question, maxLines = 3)
                     }
                     if (result.total > 0) {
                         AssessmentBar(result)

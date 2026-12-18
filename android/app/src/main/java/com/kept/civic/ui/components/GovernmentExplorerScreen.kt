@@ -4,6 +4,8 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -435,7 +437,11 @@ private fun PlaceHeader(
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             if (parents.isNotEmpty()) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                // Full names, never cut off: the trail scrolls sideways and starts at its nearest step.
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState(), reverseScrolling = true),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     parents.forEachIndexed { i, (label, target) ->
                         if (i > 0) Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = KeptColors.InkMuted, modifier = Modifier.size(14.dp))
                         Text(
@@ -443,9 +449,8 @@ private fun PlaceHeader(
                             style = MaterialTheme.typography.labelMedium,
                             color = KeptColors.InkSecondary,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                            softWrap = false,
                             modifier = Modifier
-                                .weight(1f, fill = false)
                                 .clip(RoundedCornerShape(6.dp))
                                 .clickable { onSelectionChange(target) }
                                 .padding(vertical = 2.dp, horizontal = 2.dp),

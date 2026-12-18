@@ -66,6 +66,8 @@ import com.kept.civic.model.ActorRoleType
 import com.kept.civic.model.CivicPromise
 import com.kept.civic.model.CommunityInvestigation
 import com.kept.civic.model.InvestigationType
+import com.kept.civic.model.PoliticianRecord
+import com.kept.civic.model.PoliticianRecordType
 import com.kept.civic.model.PromiseStatus
 import com.kept.civic.model.RatingDimension
 import com.kept.civic.model.RelatedStoryLink
@@ -134,6 +136,8 @@ fun StoryScreen(
     onRateSource: (sourceUrl: String, RatingDimension, String) -> Unit = { _, _, _ -> },
     onSaveSourceOrigin: suspend (sourceUrl: String, basedOnUrl: String) -> Boolean = { _, _ -> false },
     previewSourceUrl: String? = null,
+    /** Statements and responses linked to this promise from people's profiles. */
+    profileWords: List<PoliticianRecord> = emptyList(),
 ) {
     val context = LocalContext.current
     val isSignedIn = currentUserId != null
@@ -151,6 +155,14 @@ fun StoryScreen(
 
     val clips = remember(records) {
         records.filter { it.recordType == StoryRecordType.STATEMENT || it.recordType == StoryRecordType.VIDEO }
+    }
+    val linkedWords = remember(profileWords, clips) {
+        fun norm(t: String) = t.lowercase().filter { it.isLetterOrDigit() }.take(60)
+        val shown = clips.map { norm(it.title) }.toSet()
+        profileWords
+            .filter { it.entryType == PoliticianRecordType.RESPONSE || it.entryType == PoliticianRecordType.PUBLIC_STATEMENT }
+            .filter { norm(it.title) !in shown }
+            .map { it.asLinkedWords() }
     }
     val laws = remember(records) { records.filter { it.recordType == StoryRecordType.LAW_POLICY } }
     val funding = remember(records) { records.filter { it.recordType == StoryRecordType.FUNDING } }
@@ -229,13 +241,21 @@ fun StoryScreen(
                                     },
                                 )
                             }
-                            if (clips.isEmpty()) EmptyNote("No statements or videos yet.")
+                            if (clips.isEmpty() && linkedWords.isEmpty()) EmptyNote("No statements or videos yet.")
                             clips.forEach { rec ->
                                 RecordCard(
                                     record = rec,
                                     canDelete = canDelete(rec.ownerId, rec.isSeedFallback),
                                     onOpen = { showSource(rec.sourceUrl) },
                                     onDelete = { onDeleteRecord(rec.id) },
+                                )
+                            }
+                            linkedWords.forEach { entry ->
+                                WordsCard(
+                                    entry = entry,
+                                    onOpenSource = { showSource(entry.sourceUrl) },
+                                    onOpenPromise = {},
+                                    onOpenSpeaker = { onOpenActorProfile(entry.speaker) },
                                 )
                             }
 
@@ -715,7 +735,7 @@ private fun TimelineRow(
                         .padding(top = 4.dp)
                         .width(2.dp)
                         .weight(1f)
-                        .background(KeptColors.Hairline),
+                        .background(KeptColors.HairlineStrong),
                 )
             }
         }

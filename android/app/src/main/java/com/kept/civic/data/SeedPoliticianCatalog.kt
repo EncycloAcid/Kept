@@ -165,6 +165,7 @@ object SeedPoliticianCatalog {
         // Mayor Michelle Wu
         rec(
             id = "seed-pol-wu-1",
+            promiseId = BOS,
             actorName = "Mayor Michelle Wu",
             type = PoliticianRecordType.VOTE_RECORD,
             title = "Proposed \$8 million to make three bus routes free",
@@ -187,6 +188,7 @@ object SeedPoliticianCatalog {
         ),
         rec(
             id = "seed-pol-wu-3",
+            promiseId = BOS,
             actorName = "Mayor Michelle Wu",
             type = PoliticianRecordType.PUBLIC_STATEMENT,
             title = "\"Fare free bus routes have been proven to make public transportation more convenient, accessible, and affordable\"",
@@ -200,6 +202,7 @@ object SeedPoliticianCatalog {
         // Governor Kathy Hochul
         rec(
             id = "seed-pol-hochul-1",
+            promiseId = NYC,
             actorName = "Governor Kathy Hochul",
             type = PoliticianRecordType.PUBLIC_STATEMENT,
             title = "\"\$15 was too much\": congestion toll restarted at \$9",
@@ -224,6 +227,7 @@ object SeedPoliticianCatalog {
         // Mayor Anne Hidalgo
         rec(
             id = "seed-pol-hidalgo-1",
+            promiseId = PAR,
             actorName = "Mayor Anne Hidalgo",
             type = PoliticianRecordType.POSITION,
             title = "Seine swimming plan",
@@ -248,6 +252,7 @@ object SeedPoliticianCatalog {
         // Mayor Brandon Johnson
         rec(
             id = "seed-pol-johnson-1",
+            promiseId = CHI,
             actorName = "Mayor Brandon Johnson",
             type = PoliticianRecordType.PUBLIC_STATEMENT,
             title = "\"Our city went from 19 mental health centers to a mere five\"",
@@ -259,6 +264,7 @@ object SeedPoliticianCatalog {
         ),
         rec(
             id = "seed-pol-johnson-2",
+            promiseId = CHI,
             actorName = "Mayor Brandon Johnson",
             type = PoliticianRecordType.VOTE_RECORD,
             title = "2027 budget: another clinic and \$5 million for CARE",
@@ -272,6 +278,7 @@ object SeedPoliticianCatalog {
         // EPA
         rec(
             id = "seed-pol-epa-1",
+            promiseId = EPA,
             actorName = "White House & EPA",
             type = PoliticianRecordType.VOTE_RECORD,
             title = "Lead and Copper Rule Improvements (final rule)",
@@ -283,6 +290,7 @@ object SeedPoliticianCatalog {
         ),
         rec(
             id = "seed-pol-epa-2",
+            promiseId = EPA,
             actorName = "White House & EPA",
             type = PoliticianRecordType.POSITION,
             title = "Defending the 10-year deadline in court",
@@ -296,6 +304,7 @@ object SeedPoliticianCatalog {
         // State of California
         rec(
             id = "seed-pol-ca-1",
+            promiseId = CA,
             actorName = "State of California",
             type = PoliticianRecordType.VOTE_RECORD,
             title = "California Affordable Drug Manufacturing Act (SB 852)",
@@ -309,6 +318,7 @@ object SeedPoliticianCatalog {
         // Boston City Council
         rec(
             id = "seed-pol-bos-council-1",
+            promiseId = BOS,
             actorName = "Boston City Council",
             type = PoliticianRecordType.VOTE_RECORD,
             title = "Approved \$8 million for fare-free buses",
@@ -320,6 +330,7 @@ object SeedPoliticianCatalog {
         ),
         rec(
             id = "seed-pol-bos-council-2",
+            promiseId = BOS,
             actorName = "Boston City Council",
             type = PoliticianRecordType.VOTE_RECORD,
             title = "Resolution backing continued fare-free funding",
@@ -336,8 +347,16 @@ object SeedPoliticianCatalog {
         return bios.firstOrNull { it.actorName.trim().lowercase(Locale.US) == key }
     }
 
+    private const val BOS = "seed-boston-fare-free-bus"
+    private const val NYC = "seed-nyc-congestion-pricing"
+    private const val PAR = "seed-paris-seine-swimming"
+    private const val CHI = "seed-chicago-mental-health-clinics"
+    private const val EPA = "seed-us-lead-pipes"
+    private const val CA = "seed-ca-insulin-cap"
+
     private fun rec(
         id: String,
+        promiseId: String = "",
         actorName: String,
         type: PoliticianRecordType,
         title: String,
@@ -362,5 +381,6 @@ object SeedPoliticianCatalog {
         isPublic = true,
         createdAt = "2026-02-01T12:00:00.000Z",
         isSeedFallback = true,
+        promiseId = promiseId,
     )
 }

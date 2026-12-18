@@ -292,6 +292,8 @@ data class RelatedStoryLink(
 enum class PoliticianRecordType(val value: String, val label: String) {
     VOTE_RECORD("vote_record", "Voting & legislative record"),
     PUBLIC_STATEMENT("public_statement", "Public statement"),
+    /** Their answer to a question, a challenge or criticism, or a status check. */
+    RESPONSE("response", "Response"),
     OFFICE_HISTORY("office_history", "Office held"),
     POSITION("position", "Policy position");
 
@@ -336,6 +338,8 @@ data class PoliticianRecord(
     val isPublic: Boolean,
     val createdAt: String,
     val isSeedFallback: Boolean = false,
+    /** The promise this entry is about, if any ('' = none). Set once when it's added. */
+    val promiseId: String = "",
 )
 
 data class DiscoveryHighlight(

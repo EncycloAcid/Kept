@@ -28,7 +28,6 @@ import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.outlined.AccountBalance
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Groups
-import androidx.compose.material.icons.outlined.Hub
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -326,7 +325,7 @@ private fun HubNode(name: String, modifier: Modifier) {
     Surface(
         modifier = modifier
             .height(HubHeight)
-            .widthIn(min = 104.dp, max = 150.dp),
+            .widthIn(min = 104.dp, max = 172.dp),
         shape = RoundedCornerShape(18.dp),
         color = KeptColors.Accent,
     ) {
@@ -335,12 +334,6 @@ private fun HubNode(name: String, modifier: Modifier) {
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
         ) {
-            Icon(
-                imageVector = Icons.Outlined.Hub,
-                contentDescription = null,
-                tint = KeptColors.AccentInk,
-                modifier = Modifier.size(14.dp),
-            )
             Text(
                 text = name,
                 fontSize = 12.sp,

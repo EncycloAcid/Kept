@@ -70,6 +70,17 @@ The counts only include sources people have added. Finding coverage automaticall
 
 Update the list in `OutletDirectory.kt` when an outlet's published rating changes; `CoverageAnalysisTest` checks that every built-in source is listed.
 
+## Politician Profiles
+Every person or organization has a profile that connects everything Kept knows about them, on seven tabs:
+
+- **Overview**: a short biography, how many of their promises are kept, in progress, broken or pending (counts only, never a score), the latest three things that happened, their most recent statement or response, who they're connected to, and the perspective mix of every source behind the profile.
+- **Promises**: the promises they made, filtered by status, and the stories they're otherwise involved in.
+- **Timeline**: one dated history, newest first, of their promises, every development and status check on them, their statements and responses, votes and offices. Each line links to its source and to the promise it's about. Dates are read from the entries themselves ("Dec 2021", "2017").
+- **Statements**: their **responses** (answers to a question, a challenge or a status check) and their statements and videos. A statement from a story counts only if they made it; an organization that made a promise also speaks through its officials.
+- **Record**, **Connections** and **About**: votes and laws, the connections web, and offices and positions.
+
+When someone adds a statement, response or vote to a profile, they can link it to one of that person's promises. A link is set once and can't be changed later. The rules only accept a link to a public promise. Linked statements and responses also show on the promise's story page under **What was said**. If the promise is later deleted, the entry stays on the profile without the link. All of this is built in the app from data Kept already has (`ProfileHub.kt`).
+
 ## Kept Points and Moderation
 People earn **Kept Points** only when a moderator accepts their work. Each contribution (a status check, a person or organization, a timeline event, a record, a piece of community research) gets one decision, stored in the `reviews` collection:
 

@@ -604,6 +604,7 @@ class KeptRepository {
                         sourceDomain = doc.getString("sourceDomain").orEmpty(),
                         isPublic = doc.getBoolean("isPublic") ?: true,
                         createdAt = doc.getString("createdAt").orEmpty(),
+                        promiseId = doc.getString("promiseId").orEmpty(),
                     )
                 }
                 onUpdate(list)
@@ -620,9 +621,10 @@ class KeptRepository {
         sourceUrl: String,
         sourceTitle: String,
         sourceDomain: String,
+        promiseId: String = "",
     ) {
         val cleanName = actorName.trim()
-        val payload = hashMapOf(
+        val payload = hashMapOf<String, Any>(
             "actorName" to cleanName,
             "actorKey" to cleanName.lowercase(Locale.US),
             "ownerId" to user.uid,
@@ -637,6 +639,7 @@ class KeptRepository {
             "isPublic" to true,
             "createdAt" to nowIsoMillis(),
         )
+        if (promiseId.isNotBlank()) payload["promiseId"] = promiseId
         db.collection("politician_records").add(payload).await()
     }
 

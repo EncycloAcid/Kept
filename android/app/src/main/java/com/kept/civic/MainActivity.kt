@@ -219,6 +219,7 @@ private fun KeptAndroidApp(
             sourceRatings = if (state.sourceRatingsPromiseId == promise.id) state.sourceRatings else emptyList(),
             onRateSource = { url, dimension, value -> vm.rateSource(activity, promise.id, url, dimension, value) },
             onSaveSourceOrigin = { url, basedOn -> vm.setSourceOrigin(activity, promise.id, url, basedOn) },
+            profileWords = state.politicianRecordsForPromise(promise.id),
         )
         DisposableEffect(promise.id) {
             vm.watchSourceRatings(promise.id)
@@ -253,7 +254,7 @@ private fun KeptAndroidApp(
             involvements = state.involvementsForActorName(actorName),
             relationshipEdges = state.relationshipEdgesForActor(actorName),
             politicianRecords = state.politicianRecordsForActor(actorName),
-            storyStatements = state.storyStatementsForActor(actorName),
+            hub = remember(state, actorName) { state.profileHubFor(actorName) },
             currentUserId = state.user?.uid,
             onBack = { profileActorName = null },
             onExploreActor = { profileActorName = it },
@@ -261,8 +262,8 @@ private fun KeptAndroidApp(
                 profileActorName = null
                 openStory(targetId)
             },
-            onAddPoliticianRecord = { type, title, meta, summary, url, srcTitle, domain ->
-                vm.addPoliticianRecord(activity, actorName, type, title, meta, summary, url, srcTitle, domain)
+            onAddPoliticianRecord = { type, title, meta, summary, url, srcTitle, domain, promiseId ->
+                vm.addPoliticianRecord(activity, actorName, type, title, meta, summary, url, srcTitle, domain, promiseId)
             },
             onDeletePoliticianRecord = vm::deletePoliticianRecord,
         )
