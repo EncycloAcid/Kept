@@ -176,6 +176,7 @@ fun PrimaryButton(
     enabled: Boolean = true,
     loading: Boolean = false,
     icon: ImageVector? = null,
+    leading: (@Composable () -> Unit)? = null,
 ) {
     Button(
         onClick = onClick,
@@ -197,6 +198,9 @@ fun PrimaryButton(
                 modifier = Modifier.size(18.dp),
             )
             Spacer(Modifier.width(10.dp))
+        } else if (leading != null) {
+            leading()
+            Spacer(Modifier.width(8.dp))
         } else if (icon != null) {
             Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
@@ -211,6 +215,7 @@ fun SecondaryButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     icon: ImageVector? = null,
+    leading: (@Composable () -> Unit)? = null,
     enabled: Boolean = true,
 ) {
     Button(
@@ -226,7 +231,10 @@ fun SecondaryButton(
         contentPadding = PaddingValues(horizontal = 18.dp),
         modifier = modifier.height(46.dp),
     ) {
-        if (icon != null) {
+        if (leading != null) {
+            leading()
+            Spacer(Modifier.width(8.dp))
+        } else if (icon != null) {
             Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
         }
@@ -268,6 +276,26 @@ fun CircleIconButton(
     tint: Color = KeptColors.InkPrimary,
     showDot: Boolean = false,
 ) {
+    CircleCustomButton(
+        onClick = onClick,
+        modifier = modifier,
+        size = size,
+        container = container,
+        showDot = showDot,
+    ) {
+        Icon(icon, contentDescription = contentDescription, tint = tint, modifier = Modifier.size(iconSize))
+    }
+}
+
+@Composable
+fun CircleCustomButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    size: Dp = 44.dp,
+    container: Color = KeptColors.GlassDark,
+    showDot: Boolean = false,
+    content: @Composable () -> Unit,
+) {
     Box(
         modifier = modifier
             .size(size)
@@ -276,7 +304,7 @@ fun CircleIconButton(
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, contentDescription = contentDescription, tint = tint, modifier = Modifier.size(iconSize))
+        content()
         if (showDot) {
             Box(
                 modifier = Modifier
@@ -784,9 +812,13 @@ fun UrlHint(check: UrlValidation?) {
         null -> Unit
         is UrlValidation.Valid -> Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
         ) {
-            Icon(Icons.Rounded.Check, contentDescription = null, tint = KeptColors.ValidGreen, modifier = Modifier.size(14.dp))
+            LucideCheckIcon(
+                tint = KeptColors.ValidGreen,
+                playOnAppear = true,
+                modifier = Modifier.size(15.dp),
+            )
             Text(check.domain, style = MaterialTheme.typography.labelSmall, color = KeptColors.ValidGreen)
         }
         is UrlValidation.Invalid -> Text(check.error, style = MaterialTheme.typography.labelSmall, color = KeptColors.ErrorRed)

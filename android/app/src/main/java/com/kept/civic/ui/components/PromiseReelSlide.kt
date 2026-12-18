@@ -18,16 +18,15 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
-import androidx.compose.material.icons.outlined.BookmarkBorder
-import androidx.compose.material.icons.rounded.Bookmark
-import androidx.compose.material.icons.rounded.IosShare
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -157,25 +156,42 @@ fun PromiseReelSlide(
                 verticalArrangement = Arrangement.spacedBy(16.dp),
                 modifier = Modifier.padding(start = 12.dp),
             ) {
+                var saveTick by remember { mutableStateOf(0) }
+                var shareTick by remember { mutableStateOf(0) }
                 val saveBg by animateColorAsState(
                     targetValue = if (isSaved) KeptColors.InkPrimary else KeptColors.GlassDark,
                     label = "saveBg",
                 )
-                RailAction(
-                    icon = if (isSaved) Icons.Rounded.Bookmark else Icons.Outlined.BookmarkBorder,
+                val saveTint = if (isSaved) KeptColors.Canvas else KeptColors.InkPrimary
+                RailCustomAction(
                     label = if (saveCount > 0) compactCount(saveCount) else "Save",
-                    contentDescription = if (isSaved) "Remove from saved" else "Save",
                     container = saveBg,
-                    tint = if (isSaved) KeptColors.Canvas else KeptColors.InkPrimary,
                     enabled = !isSaving,
-                    onClick = onSave,
-                )
-                RailAction(
-                    icon = Icons.Rounded.IosShare,
+                    onClick = {
+                        saveTick += 1
+                        onSave()
+                    },
+                ) {
+                    LucideBookmarkIcon(
+                        tint = saveTint,
+                        filled = isSaved,
+                        trigger = saveTick,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+                RailCustomAction(
                     label = "Share",
-                    contentDescription = "Share",
-                    onClick = onShare,
-                )
+                    onClick = {
+                        shareTick += 1
+                        onShare()
+                    },
+                ) {
+                    LucideShareIcon(
+                        tint = KeptColors.InkPrimary,
+                        trigger = shareTick,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
                 RailAction(
                     icon = Icons.Rounded.MoreHoriz,
                     label = "More",
@@ -197,19 +213,35 @@ private fun RailAction(
     tint: Color = KeptColors.InkPrimary,
     enabled: Boolean = true,
 ) {
+    RailCustomAction(
+        label = label,
+        onClick = onClick,
+        container = container,
+        enabled = enabled,
+    ) {
+        Icon(icon, contentDescription = contentDescription, tint = tint, modifier = Modifier.size(22.dp))
+    }
+}
+
+@Composable
+private fun RailCustomAction(
+    label: String,
+    onClick: () -> Unit,
+    container: Color = KeptColors.GlassDark,
+    enabled: Boolean = true,
+    iconContent: @Composable () -> Unit,
+) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        CircleIconButton(
-            icon = icon,
-            contentDescription = contentDescription,
+        CircleCustomButton(
             onClick = { if (enabled) onClick() },
             size = 48.dp,
-            iconSize = 22.dp,
             container = container,
-            tint = tint,
-        )
+        ) {
+            iconContent()
+        }
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,

@@ -260,7 +260,7 @@ private fun PhotoPickerBox(photo: PhotoChoice?, onPick: () -> Unit, onRemove: ()
     ) {
         if (photo == null) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(KeptSpace.s)) {
-                Icon(Icons.Outlined.AddPhotoAlternate, contentDescription = null, tint = KeptColors.InkSecondary, modifier = Modifier.size(32.dp))
+                LucideImageIcon(tint = KeptColors.InkSecondary, playOnAppear = true, modifier = Modifier.size(32.dp))
                 Text("Add a photo", style = MaterialTheme.typography.titleSmall, color = KeptColors.InkPrimary)
                 MetaText("Optional · shown full screen in the feed")
             }

@@ -319,7 +319,12 @@ private fun MapSearchBar(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Icon(Icons.Outlined.Search, contentDescription = null, tint = KeptColors.InkSecondary, modifier = Modifier.size(20.dp))
+        LucideSearchIcon(
+            tint = KeptColors.InkSecondary,
+            loop = query.isNotBlank(),
+            playOnAppear = true,
+            modifier = Modifier.size(20.dp),
+        )
         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
             if (query.isEmpty()) {
                 Text(

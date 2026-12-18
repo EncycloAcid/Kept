@@ -14,16 +14,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
-import androidx.compose.material.icons.outlined.AddPhotoAlternate
-import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.FactCheck
 import androidx.compose.material.icons.outlined.HideImage
 import androidx.compose.material.icons.outlined.Link
-import androidx.compose.material.icons.outlined.MilitaryTech
-import androidx.compose.material.icons.outlined.PhotoLibrary
-import androidx.compose.material.icons.outlined.Shuffle
-import androidx.compose.material.icons.outlined.Verified
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -51,6 +44,22 @@ import com.kept.civic.ui.theme.KeptSpace
 /** One tappable line in a menu sheet. */
 @Composable
 fun MenuRow(icon: ImageVector, label: String, onClick: () -> Unit, tint: Color = KeptColors.InkPrimary) {
+    MenuRow(
+        leading = { Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp)) },
+        label = label,
+        onClick = onClick,
+        tint = tint,
+    )
+}
+
+/** One tappable line in a menu sheet with a custom animated icon. */
+@Composable
+fun MenuRow(
+    leading: @Composable () -> Unit,
+    label: String,
+    onClick: () -> Unit,
+    tint: Color = KeptColors.InkPrimary,
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -60,7 +69,7 @@ fun MenuRow(icon: ImageVector, label: String, onClick: () -> Unit, tint: Color =
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(KeptSpace.l),
     ) {
-        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
+        leading()
         Text(label, style = MaterialTheme.typography.bodyLarge, color = tint)
     }
 }
@@ -99,7 +108,18 @@ fun FilterSheet(
             modifier = Modifier.fillMaxWidth().padding(top = KeptSpace.s),
             horizontalArrangement = Arrangement.spacedBy(KeptSpace.s),
         ) {
-            SecondaryButton(text = "Shuffle", icon = Icons.Outlined.Shuffle, onClick = { onShuffle(); onDismiss() }, modifier = Modifier.weight(1f))
+            SecondaryButton(
+                text = "Shuffle",
+                leading = {
+                    LucideDiceIcon(
+                        tint = KeptColors.InkPrimary,
+                        playOnAppear = true,
+                        modifier = Modifier.size(18.dp),
+                    )
+                },
+                onClick = { onShuffle(); onDismiss() },
+                modifier = Modifier.weight(1f),
+            )
             SecondaryButton(text = "Reset", onClick = onReset, modifier = Modifier.weight(1f))
         }
         PrimaryButton(text = "Done", onClick = onDismiss, modifier = Modifier.fillMaxWidth())
@@ -137,15 +157,23 @@ fun AccountSheet(
                 }
             }
             Column {
-                MenuRow(Icons.Outlined.MilitaryTech, "Kept Points · $points", onClick = { onOpenPoints(); onDismiss() })
+                MenuRow(
+                    leading = { LucideShieldCheckIcon(tint = KeptColors.InkPrimary, playOnAppear = true, modifier = Modifier.size(22.dp)) },
+                    label = "Kept Points · $points",
+                    onClick = { onOpenPoints(); onDismiss() },
+                )
                 if (isModerator) {
                     MenuRow(
-                        Icons.Outlined.FactCheck,
-                        if (queueCount > 0) "Review queue · $queueCount waiting" else "Review queue",
+                        leading = { LucideCheckIcon(tint = KeptColors.InkPrimary, playOnAppear = true, modifier = Modifier.size(22.dp)) },
+                        label = if (queueCount > 0) "Review queue · $queueCount waiting" else "Review queue",
                         onClick = { onOpenQueue(); onDismiss() },
                     )
                 }
-                MenuRow(Icons.Outlined.BookmarkBorder, "Saved promises", onClick = { onShowSaved(); onDismiss() })
+                MenuRow(
+                    leading = { LucideBookmarkIcon(tint = KeptColors.InkPrimary, playOnAppear = true, modifier = Modifier.size(22.dp)) },
+                    label = "Saved promises",
+                    onClick = { onShowSaved(); onDismiss() },
+                )
                 MenuRow(Icons.AutoMirrored.Rounded.Logout, "Sign out", onClick = { onSignOut(); onDismiss() }, tint = KeptColors.InkSecondary)
             }
         }
@@ -173,13 +201,21 @@ fun PostActionsSheet(
             maxLines = 2,
         )
         Column {
-            MenuRow(Icons.Outlined.Verified, "Check the status", onClick = { onDismiss(); onCheckStatus() })
+            MenuRow(
+                leading = { LucideShieldCheckIcon(tint = KeptColors.InkPrimary, playOnAppear = true, modifier = Modifier.size(22.dp)) },
+                label = "Check the status",
+                onClick = { onDismiss(); onCheckStatus() },
+            )
             MenuRow(Icons.AutoMirrored.Rounded.OpenInNew, "Open original source", onClick = { onDismiss(); onOpenSource() })
-            MenuRow(Icons.Outlined.Shuffle, "Surprise me", onClick = { onDismiss(); onSurprise() })
+            MenuRow(
+                leading = { LucideDiceIcon(tint = KeptColors.InkPrimary, playOnAppear = true, modifier = Modifier.size(22.dp)) },
+                label = "Surprise me",
+                onClick = { onDismiss(); onSurprise() },
+            )
             if (isOwner) {
                 MenuRow(
-                    Icons.Outlined.AddPhotoAlternate,
-                    if (promise.imageUrl.isBlank()) "Add a photo" else "Change photo",
+                    leading = { LucideImageIcon(tint = KeptColors.InkPrimary, playOnAppear = true, modifier = Modifier.size(22.dp)) },
+                    label = if (promise.imageUrl.isBlank()) "Add a photo" else "Change photo",
                     onClick = { onDismiss(); onChangePhoto() },
                 )
                 MenuRow(Icons.Outlined.DeleteOutline, "Delete post", onClick = { confirmDelete = true }, tint = KeptColors.ErrorRed)
@@ -216,9 +252,13 @@ fun PhotoSheet(
     KeptSheet(onDismiss = onDismiss, title = "Photo") {
         if (!linkMode) {
             Column {
-                MenuRow(Icons.Outlined.PhotoLibrary, "Choose from phone", onClick = {
-                    picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                })
+                MenuRow(
+                    leading = { LucideImageIcon(tint = KeptColors.InkPrimary, playOnAppear = true, modifier = Modifier.size(22.dp)) },
+                    label = "Choose from phone",
+                    onClick = {
+                        picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    },
+                )
                 MenuRow(Icons.Outlined.Link, "Paste an image link", onClick = { linkMode = true })
                 if (hasPhoto) {
                     MenuRow(Icons.Outlined.HideImage, "Remove photo", onClick = { onChoose(null); onDismiss() }, tint = KeptColors.ErrorRed)

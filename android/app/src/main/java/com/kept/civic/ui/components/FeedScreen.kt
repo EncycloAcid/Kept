@@ -24,17 +24,19 @@ import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.PersonOutline
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -88,7 +90,11 @@ fun FeedScreen(
     ) {
         when {
             loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(color = KeptColors.InkSecondary, strokeWidth = 2.dp, modifier = Modifier.size(28.dp))
+                LucideSearchIcon(
+                    tint = KeptColors.InkSecondary,
+                    loop = true,
+                    modifier = Modifier.size(34.dp),
+                )
             }
 
             feed.isEmpty() -> EmptyFeed(
@@ -207,6 +213,7 @@ private fun FeedBottomBar(
     onExplore: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    var globeTick by remember { mutableStateOf(0) }
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -232,13 +239,38 @@ private fun FeedBottomBar(
             ) {
                 Icon(Icons.Rounded.Add, contentDescription = "Post a promise", tint = KeptColors.Canvas, modifier = Modifier.size(24.dp))
             }
-            BottomItem(icon = Icons.Outlined.Explore, label = "Explore", active = false, onClick = onExplore)
+            BottomCustomItem(
+                label = "Explore",
+                active = false,
+                onClick = {
+                    globeTick += 1
+                    onExplore()
+                },
+            ) { tint ->
+                LucideGlobeIcon(
+                    tint = tint,
+                    trigger = globeTick,
+                    modifier = Modifier.size(24.dp),
+                )
+            }
         }
     }
 }
 
 @Composable
 private fun BottomItem(icon: ImageVector, label: String, active: Boolean, onClick: () -> Unit) {
+    BottomCustomItem(label = label, active = active, onClick = onClick) { tint ->
+        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(24.dp))
+    }
+}
+
+@Composable
+private fun BottomCustomItem(
+    label: String,
+    active: Boolean,
+    onClick: () -> Unit,
+    iconContent: @Composable (Color) -> Unit,
+) {
     Column(
         modifier = Modifier
             .width(64.dp)
@@ -249,7 +281,7 @@ private fun BottomItem(icon: ImageVector, label: String, active: Boolean, onClic
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         val tint = if (active) KeptColors.InkPrimary else KeptColors.InkSecondary
-        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(24.dp))
+        iconContent(tint)
         Text(label, style = MaterialTheme.typography.labelSmall, color = tint)
     }
 }

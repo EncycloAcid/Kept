@@ -367,7 +367,13 @@ fun StoryScreen(
                             if (openForm != OpenForm.VERIFY) {
                                 PrimaryButton(
                                     text = "Check the status with a source",
-                                    icon = Icons.Rounded.Verified,
+                                    leading = {
+                                        LucideShieldCheckIcon(
+                                            tint = KeptColors.Canvas,
+                                            playOnAppear = true,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    },
                                     onClick = { openForm = OpenForm.VERIFY },
                                     modifier = Modifier.fillMaxWidth(),
                                 )
@@ -434,6 +440,7 @@ fun StoryScreen(
         }
 
         // Floating bar: transparent over the photo, solid once the photo scrolls away.
+        var shareTick by remember { mutableStateOf(0) }
         PageTopBar(
             onBack = onBack,
             onImage = !collapsed,
@@ -442,12 +449,19 @@ fun StoryScreen(
                 .background(if (collapsed) KeptColors.Canvas else Color.Transparent)
                 .statusBarsPadding(),
         ) {
-            CircleIconButton(
-                icon = Icons.Rounded.IosShare,
-                contentDescription = "Share",
-                onClick = onShare,
+            CircleCustomButton(
+                onClick = {
+                    shareTick += 1
+                    onShare()
+                },
                 container = if (collapsed) KeptColors.Surface else KeptColors.GlassDark,
-            )
+            ) {
+                LucideShareIcon(
+                    tint = KeptColors.InkPrimary,
+                    trigger = shareTick,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
             CircleIconButton(
                 icon = Icons.Rounded.MoreHoriz,
                 contentDescription = "More actions",
@@ -772,7 +786,15 @@ private fun RecordCard(record: StoryRecord, canDelete: Boolean, onOpen: () -> Un
     }
     KeptCard(onClick = onOpen) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Icon(icon, contentDescription = null, tint = KeptColors.InkSecondary, modifier = Modifier.size(16.dp))
+            if (record.recordType == StoryRecordType.STATEMENT) {
+                LucideMegaphoneIcon(
+                    tint = KeptColors.InkSecondary,
+                    playOnAppear = true,
+                    modifier = Modifier.size(17.dp),
+                )
+            } else {
+                Icon(icon, contentDescription = null, tint = KeptColors.InkSecondary, modifier = Modifier.size(16.dp))
+            }
             MetaText(
                 text = listOf(record.recordType.label, record.subtitle).filter { it.isNotBlank() }.joinToString(" · "),
                 modifier = Modifier.weight(1f),

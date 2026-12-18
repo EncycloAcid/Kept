@@ -167,7 +167,17 @@ fun CoverageObservationsCard(notes: List<String>) {
 @Composable
 fun BlindspotsCard(blindspots: Blindspots) {
     KeptCard(spacing = KeptSpace.m) {
-        Text("Blindspots", style = MaterialTheme.typography.titleMedium, color = KeptColors.InkPrimary)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            LucideEyeIcon(
+                tint = KeptColors.InkSecondary,
+                playOnAppear = true,
+                modifier = Modifier.size(20.dp),
+            )
+            Text("Blindspots", style = MaterialTheme.typography.titleMedium, color = KeptColors.InkPrimary)
+        }
 
         BlindspotGroup("Covering this story") {
             if (blindspots.covering.isEmpty()) {
