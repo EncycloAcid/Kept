@@ -29,11 +29,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AutoStories
-import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -47,9 +43,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.RoundRect
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.semantics.contentDescription
@@ -126,7 +120,7 @@ fun ArchiveScreen(
                         onValueChange = { query = it },
                         label = "Search the archive",
                         placeholder = "A name, place, year or topic",
-                        leadingIcon = Icons.Rounded.Search,
+                        leadingIcon = KeptIcon.SEARCH,
                     )
                 }
             }
@@ -524,7 +518,7 @@ fun ArchiveRecordScreen(
                     }
                     if (onOpenStory != null) {
                         NavRow(
-                            icon = Icons.Outlined.AutoStories,
+                            icon = KeptIcon.BOOK_OPEN,
                             title = "Open the full story",
                             subtitle = "People, money, evidence and discussion",
                             onClick = onOpenStory,
@@ -615,7 +609,7 @@ private fun ArchiveTimelineRow(
                     text = if (showVersions) "Hide earlier versions" else
                         if (entry.previousVersions.size == 1) "1 earlier version" else "${entry.previousVersions.size} earlier versions",
                     onClick = { showVersions = !showVersions },
-                    icon = Icons.Outlined.History,
+                    icon = KeptIcon.HISTORY,
                 )
                 if (showVersions) {
                     entry.previousVersions.asReversed().forEachIndexed { i, v ->

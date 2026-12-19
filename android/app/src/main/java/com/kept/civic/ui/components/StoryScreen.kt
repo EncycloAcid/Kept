@@ -26,20 +26,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.outlined.AccountBalance
-import androidx.compose.material.icons.outlined.Balance
-import androidx.compose.material.icons.outlined.Engineering
-import androidx.compose.material.icons.outlined.Gavel
-import androidx.compose.material.icons.outlined.Groups
-import androidx.compose.material.icons.outlined.Hub
-import androidx.compose.material.icons.outlined.Inventory2
-import androidx.compose.material.icons.outlined.Payments
-import androidx.compose.material.icons.outlined.PlayCircle
-import androidx.compose.material.icons.outlined.RecordVoiceOver
-import androidx.compose.material.icons.outlined.Visibility
-import androidx.compose.material.icons.rounded.IosShare
-import androidx.compose.material.icons.rounded.MoreHoriz
-import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -55,7 +41,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -312,7 +297,7 @@ fun StoryScreen(
                                 }
                             }
                             NavRow(
-                                icon = Icons.Outlined.Hub,
+                                icon = KeptIcon.NETWORK,
                                 title = "Relationship map",
                                 subtitle = "How ${promise.officialName} connects to others",
                                 onClick = { onOpenActorProfile(promise.officialName) },
@@ -467,7 +452,7 @@ fun StoryScreen(
                 )
             }
             CircleIconButton(
-                icon = Icons.Rounded.MoreHoriz,
+                icon = KeptIcon.ELLIPSIS,
                 contentDescription = "More actions",
                 onClick = onMore,
                 container = if (collapsed) KeptColors.Surface else KeptColors.GlassDark,
@@ -578,7 +563,7 @@ private fun OverviewTab(
     }
     KeptPerspectiveCard(perspectiveCounts, onOpen = onOpenSources)
     NavRow(
-        icon = Icons.Outlined.Inventory2,
+        icon = KeptIcon.ARCHIVE,
         title = "Archive record",
         subtitle = "What was promised, everything since, and where it stands",
         onClick = onOpenArchiveRecord,
@@ -654,7 +639,7 @@ fun RelatedStoryRow(related: RelatedStoryLink, onClick: () -> Unit) {
 }
 
 @Composable
-internal fun NavRow(icon: ImageVector, title: String, subtitle: String, onClick: () -> Unit) {
+internal fun NavRow(icon: KeptIcon, title: String, subtitle: String, onClick: () -> Unit) {
     KeptCard(onClick = onClick, padding = 14.dp) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(KeptSpace.m)) {
             Box(
@@ -664,7 +649,7 @@ internal fun NavRow(icon: ImageVector, title: String, subtitle: String, onClick:
                     .background(KeptColors.AccentSoft),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(icon, contentDescription = null, tint = KeptColors.Accent, modifier = Modifier.size(20.dp))
+                KeptAnimatedIcon(icon, KeptColors.Accent, Modifier.size(20.dp), playOnAppear = true)
             }
             Column(Modifier.weight(1f)) {
                 Text(title, style = MaterialTheme.typography.titleSmall, color = KeptColors.InkPrimary)
@@ -702,7 +687,7 @@ private fun ActorRow(
                 .background(actor.roleType.badgeTint()),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(actor.roleType.icon(), contentDescription = null, tint = actor.roleType.badgeColor(), modifier = Modifier.size(19.dp))
+            KeptAnimatedIcon(actor.roleType.icon(), actor.roleType.badgeColor(), Modifier.size(19.dp), playOnAppear = true)
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
@@ -790,22 +775,14 @@ private fun TimelineRow(
 @Composable
 private fun RecordCard(record: StoryRecord, canDelete: Boolean, onOpen: () -> Unit, onDelete: () -> Unit) {
     val icon = when (record.recordType) {
-        StoryRecordType.VIDEO -> Icons.Outlined.PlayCircle
-        StoryRecordType.STATEMENT -> Icons.Outlined.RecordVoiceOver
-        StoryRecordType.LAW_POLICY -> Icons.Outlined.Balance
-        StoryRecordType.FUNDING -> Icons.Outlined.Payments
+        StoryRecordType.VIDEO -> KeptIcon.CIRCLE_PLAY
+        StoryRecordType.STATEMENT -> KeptIcon.MEGAPHONE
+        StoryRecordType.LAW_POLICY -> KeptIcon.SCALE
+        StoryRecordType.FUNDING -> KeptIcon.BANKNOTE
     }
     KeptCard(onClick = onOpen) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            if (record.recordType == StoryRecordType.STATEMENT) {
-                LucideMegaphoneIcon(
-                    tint = KeptColors.InkSecondary,
-                    playOnAppear = true,
-                    modifier = Modifier.size(17.dp),
-                )
-            } else {
-                Icon(icon, contentDescription = null, tint = KeptColors.InkSecondary, modifier = Modifier.size(16.dp))
-            }
+            KeptAnimatedIcon(icon, KeptColors.InkSecondary, Modifier.size(17.dp), playOnAppear = true)
             MetaText(
                 text = listOf(record.recordType.label, record.subtitle).filter { it.isNotBlank() }.joinToString(" · "),
                 modifier = Modifier.weight(1f),
@@ -955,13 +932,13 @@ private fun EvidenceCard(
     }
 }
 
-fun ActorRoleType.icon(): ImageVector = when (this) {
-    ActorRoleType.PROMISOR -> Icons.Outlined.AccountBalance
-    ActorRoleType.DECISION_MAKER -> Icons.Outlined.Gavel
-    ActorRoleType.IMPLEMENTER -> Icons.Outlined.Engineering
-    ActorRoleType.FUNDER -> Icons.Outlined.Payments
-    ActorRoleType.AFFECTED_PARTY -> Icons.Outlined.Groups
-    ActorRoleType.OVERSIGHT -> Icons.Outlined.Visibility
+fun ActorRoleType.icon(): KeptIcon = when (this) {
+    ActorRoleType.PROMISOR -> KeptIcon.LANDMARK
+    ActorRoleType.DECISION_MAKER -> KeptIcon.GAVEL
+    ActorRoleType.IMPLEMENTER -> KeptIcon.HARD_HAT
+    ActorRoleType.FUNDER -> KeptIcon.BANKNOTE
+    ActorRoleType.AFFECTED_PARTY -> KeptIcon.USERS
+    ActorRoleType.OVERSIGHT -> KeptIcon.EYE
 }
 
 fun ActorRoleType.badgeColor(): Color = when (this) {

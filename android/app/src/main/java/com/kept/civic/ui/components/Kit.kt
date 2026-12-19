@@ -38,11 +38,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -92,6 +88,10 @@ import com.kept.civic.ui.theme.pillTint
 import com.kept.civic.R
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.material3.LocalContentColor
 
 // ---------------------------------------------------------------------------------------------
 // Imagery
@@ -178,7 +178,7 @@ fun PrimaryButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     loading: Boolean = false,
-    icon: ImageVector? = null,
+    icon: KeptIcon? = null,
     leading: (@Composable () -> Unit)? = null,
 ) {
     Button(
@@ -205,7 +205,7 @@ fun PrimaryButton(
             leading()
             Spacer(Modifier.width(8.dp))
         } else if (icon != null) {
-            Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
+            KeptAnimatedIcon(icon, LocalContentColor.current, Modifier.size(18.dp), playOnAppear = true)
             Spacer(Modifier.width(8.dp))
         }
         Text(text, style = MaterialTheme.typography.labelLarge)
@@ -217,7 +217,7 @@ fun SecondaryButton(
     text: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    icon: ImageVector? = null,
+    icon: KeptIcon? = null,
     leading: (@Composable () -> Unit)? = null,
     enabled: Boolean = true,
 ) {
@@ -238,7 +238,7 @@ fun SecondaryButton(
             leading()
             Spacer(Modifier.width(8.dp))
         } else if (icon != null) {
-            Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
+            KeptAnimatedIcon(icon, LocalContentColor.current, Modifier.size(18.dp), playOnAppear = true)
             Spacer(Modifier.width(8.dp))
         }
         Text(text, style = MaterialTheme.typography.labelLarge)
@@ -251,18 +251,22 @@ fun TextAction(
     text: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    icon: ImageVector? = null,
+    icon: KeptIcon? = null,
     color: Color = KeptColors.Accent,
 ) {
+    var tick by remember { mutableIntStateOf(0) }
     Row(
         modifier = modifier
             .clip(CircleShape)
-            .clickable(onClick = onClick)
+            .clickable {
+                tick += 1
+                onClick()
+            }
             .padding(horizontal = 10.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        if (icon != null) Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(16.dp))
+        if (icon != null) KeptAnimatedIcon(icon, color, Modifier.size(16.dp), trigger = tick)
         Text(text, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = color)
     }
 }
@@ -287,6 +291,38 @@ fun CircleIconButton(
         showDot = showDot,
     ) {
         Icon(icon, contentDescription = contentDescription, tint = tint, modifier = Modifier.size(iconSize))
+    }
+}
+
+/** Round button with an animated icon that plays when tapped. */
+@Composable
+fun CircleIconButton(
+    icon: KeptIcon,
+    contentDescription: String?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    size: Dp = 44.dp,
+    iconSize: Dp = 20.dp,
+    container: Color = KeptColors.GlassDark,
+    tint: Color = KeptColors.InkPrimary,
+    showDot: Boolean = false,
+) {
+    var tick by remember { mutableIntStateOf(0) }
+    CircleCustomButton(
+        onClick = {
+            tick += 1
+            onClick()
+        },
+        modifier = if (contentDescription != null) {
+            modifier.semantics { this.contentDescription = contentDescription }
+        } else {
+            modifier
+        },
+        size = size,
+        container = container,
+        showDot = showDot,
+    ) {
+        KeptAnimatedIcon(icon, tint, Modifier.size(iconSize), trigger = tick)
     }
 }
 
@@ -324,19 +360,19 @@ fun CircleCustomButton(
 @Composable
 fun DeleteIconButton(contentDescription: String, onClick: () -> Unit) {
     var confirm by remember { mutableStateOf(false) }
+    var tick by remember { mutableIntStateOf(0) }
     Box(
         modifier = Modifier
             .size(32.dp)
             .clip(CircleShape)
-            .clickable { confirm = true },
+            .clickable {
+                tick += 1
+                confirm = true
+            }
+            .semantics { this.contentDescription = contentDescription },
         contentAlignment = Alignment.Center,
     ) {
-        Icon(
-            Icons.Outlined.DeleteOutline,
-            contentDescription = contentDescription,
-            tint = KeptColors.InkMuted,
-            modifier = Modifier.size(18.dp),
-        )
+        LucideTrashIcon(tint = KeptColors.InkMuted, trigger = tick, modifier = Modifier.size(18.dp))
     }
     if (confirm) {
         ConfirmDialog(
@@ -414,7 +450,7 @@ fun SectionHeader(
     title: String,
     modifier: Modifier = Modifier,
     actionLabel: String? = null,
-    actionIcon: ImageVector? = Icons.Rounded.Add,
+    actionIcon: KeptIcon? = KeptIcon.PLUS,
     onAction: (() -> Unit)? = null,
 ) {
     Row(
@@ -488,11 +524,15 @@ fun Hairline(modifier: Modifier = Modifier) {
 /** Compact link to a cited source: domain, title, open icon. */
 @Composable
 fun SourceLink(domain: String, title: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    var tick by remember { mutableIntStateOf(0) }
     Row(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick)
+            .clickable {
+                tick += 1
+                onClick()
+            }
             .padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -505,11 +545,12 @@ fun SourceLink(domain: String, title: String, onClick: () -> Unit, modifier: Mod
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
-        Icon(
-            Icons.AutoMirrored.Rounded.OpenInNew,
-            contentDescription = "Open source",
+        LucideExternalLinkIcon(
             tint = KeptColors.InkMuted,
-            modifier = Modifier.size(14.dp),
+            trigger = tick,
+            modifier = Modifier
+                .size(14.dp)
+                .semantics { contentDescription = "Open source" },
         )
     }
 }
@@ -753,15 +794,18 @@ fun KeptTextField(
     singleLine: Boolean = true,
     minLines: Int = 1,
     maxLines: Int = if (singleLine) 1 else 5,
-    leadingIcon: ImageVector? = null,
+    leadingIcon: KeptIcon? = null,
     keyboardType: KeyboardType = KeyboardType.Text,
 ) {
+    var focusTick by remember { mutableIntStateOf(0) }
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
         label = { Text(label) },
         placeholder = placeholder?.let { { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis) } },
-        leadingIcon = leadingIcon?.let { { Icon(it, contentDescription = null, modifier = Modifier.size(18.dp)) } },
+        leadingIcon = leadingIcon?.let {
+            { KeptAnimatedIcon(it, LocalContentColor.current, Modifier.size(18.dp), trigger = focusTick) }
+        },
         singleLine = singleLine,
         minLines = minLines,
         maxLines = maxLines,
@@ -769,7 +813,9 @@ fun KeptTextField(
         shape = RoundedCornerShape(14.dp),
         colors = keptFieldColors(),
         textStyle = MaterialTheme.typography.bodyMedium,
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .onFocusChanged { if (it.isFocused) focusTick += 1 },
     )
 }
 

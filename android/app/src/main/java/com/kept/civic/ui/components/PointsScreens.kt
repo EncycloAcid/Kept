@@ -17,10 +17,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material3.Icon
-import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -139,7 +135,7 @@ fun PointsTableCard() {
             modifier = Modifier.padding(KeptSpace.l),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Icon(Icons.Outlined.Info, contentDescription = null, tint = KeptColors.InkMuted, modifier = Modifier.size(16.dp).padding(top = 1.dp))
+            LucideInfoIcon(tint = KeptColors.InkMuted, playOnAppear = true, modifier = Modifier.padding(top = 1.dp).size(16.dp))
             MetaText(POINTS_RULE, maxLines = 4)
         }
     }
@@ -412,7 +408,7 @@ fun ReviewSheet(
             Hairline()
             TextAction(
                 text = "Remove from view",
-                icon = Icons.Outlined.DeleteOutline,
+                icon = KeptIcon.TRASH,
                 color = KeptColors.ErrorRed,
                 onClick = {
                     error = if (reason.trim().length < 10) "To remove it, write a reason of at least 10 characters." else null
