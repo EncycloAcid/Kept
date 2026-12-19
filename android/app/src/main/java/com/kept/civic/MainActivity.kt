@@ -3,6 +3,8 @@ package com.kept.civic
 import android.app.Activity
 import android.content.Intent
 import android.os.Bundle
+import com.google.firebase.FirebaseApp
+import com.kept.civic.data.SignInKeyRepair
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -30,6 +32,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.kept.civic.data.ArchivedCollection
+import com.kept.civic.data.KeptArchive
 import com.kept.civic.model.CivicPromise
 import com.kept.civic.model.GeoSelection
 import com.kept.civic.model.ReviewItem
@@ -39,6 +43,8 @@ import com.kept.civic.model.defaultBackdropFor
 import com.kept.civic.model.publicAuthorName
 import com.kept.civic.ui.KeptViewModel
 import com.kept.civic.ui.components.AccountSheet
+import com.kept.civic.ui.components.ArchiveRecordScreen
+import com.kept.civic.ui.components.ArchiveScreen
 import com.kept.civic.ui.components.ActorProfileScreen
 import com.kept.civic.ui.components.FeedScreen
 import com.kept.civic.ui.components.FilterSheet
@@ -58,6 +64,8 @@ import kotlinx.coroutines.launch
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Before any sign-in this launch: clear a sign-in key an older install or a restore left.
+        SignInKeyRepair.clearAfterInstall(applicationContext, FirebaseApp.DEFAULT_APP_NAME)
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
@@ -96,6 +104,8 @@ private fun KeptAndroidApp(
     var pointsOpen by remember { mutableStateOf(false) }
     var queueOpen by remember { mutableStateOf(false) }
     var reviewing by remember { mutableStateOf<ReviewItem?>(null) }
+    var archiveOpen by remember { mutableStateOf(false) }
+    var archiveRecordFor by remember { mutableStateOf<String?>(null) }
 
     fun openStory(promiseId: String, evidence: Boolean = false) {
         storyNonce += 1
@@ -161,6 +171,7 @@ private fun KeptAndroidApp(
         onNewPromise = { postSheetOpen = true },
         onExplore = { exploreOpen = true },
         onFeedHome = { scope.launch { if (feed.isNotEmpty()) pagerState.animateScrollToPage(0) } },
+        onArchive = { archiveOpen = true },
         snackbarHost = {
             SnackbarHost(hostState = snackbarHostState) { data ->
                 Snackbar(
@@ -211,11 +222,12 @@ private fun KeptAndroidApp(
             onReviseInvestigation = { existing, title, body, url, srcTitle, domain, note ->
                 vm.reviseInvestigation(activity, existing, title, body, url, srcTitle, domain, note)
             },
-            onDeleteVerification = vm::deleteVerification,
-            onDeleteActor = vm::deleteStoryActor,
-            onDeleteEvent = vm::deleteStoryEvent,
-            onDeleteRecord = vm::deleteStoryRecord,
-            onDeleteInvestigation = vm::deleteInvestigation,
+            onDeleteVerification = { vm.removeItem(ArchivedCollection.VERIFICATIONS, it) },
+            onDeleteActor = { vm.removeItem(ArchivedCollection.STORY_ACTORS, it) },
+            onDeleteEvent = { vm.removeItem(ArchivedCollection.STORY_EVENTS, it) },
+            onDeleteRecord = { vm.removeItem(ArchivedCollection.STORY_RECORDS, it) },
+            onDeleteInvestigation = { vm.removeItem(ArchivedCollection.INVESTIGATIONS, it) },
+            onOpenArchiveRecord = { archiveRecordFor = promise.id },
             sourceRatings = if (state.sourceRatingsPromiseId == promise.id) state.sourceRatings else emptyList(),
             onRateSource = { url, dimension, value -> vm.rateSource(activity, promise.id, url, dimension, value) },
             onSaveSourceOrigin = { url, basedOn -> vm.setSourceOrigin(activity, promise.id, url, basedOn) },
@@ -265,8 +277,42 @@ private fun KeptAndroidApp(
             onAddPoliticianRecord = { type, title, meta, summary, url, srcTitle, domain, promiseId ->
                 vm.addPoliticianRecord(activity, actorName, type, title, meta, summary, url, srcTitle, domain, promiseId)
             },
-            onDeletePoliticianRecord = vm::deletePoliticianRecord,
+            onDeletePoliticianRecord = { vm.removeItem(ArchivedCollection.POLITICIAN_RECORDS, it) },
         )
+    }
+
+    // Kept Archive: everything ever documented, removed items included
+    PageLayer(value = if (archiveOpen) Unit else null) {
+        val entries = remember(state) { state.archiveEntries() }
+        ArchiveScreen(
+            entries = entries,
+            onBack = { archiveOpen = false },
+            onOpenRecord = { archiveRecordFor = it },
+            onOpenSource = { context.openUrl(it) },
+        )
+    }
+
+    // One promise's archive record, then and now (above the archive and the story)
+    PageLayer(value = archiveRecordFor) { promiseId ->
+        val record = remember(state, promiseId) { KeptArchive.recordFor(promiseId, state.archiveEntries()) }
+        if (record != null) {
+            val live = state.allPromises.any { it.id == promiseId }
+            ArchiveRecordScreen(
+                record = record,
+                onBack = { archiveRecordFor = null },
+                onOpenSource = { context.openUrl(it) },
+                onOpenStory = if (live) {
+                    {
+                        archiveRecordFor = null
+                        archiveOpen = false
+                        profileActorName = null
+                        openStory(promiseId)
+                    }
+                } else {
+                    null
+                },
+            )
+        }
     }
 
     // Kept Points for the signed-in person
@@ -303,6 +349,10 @@ private fun KeptAndroidApp(
                 vm.submitReview(activity, item, outcome, accuracy, depth, concern, reason)
             },
             onDismiss = { reviewing = null },
+            onRemove = { reason ->
+                ArchivedCollection.entries.firstOrNull { it.path == item.collection.value }
+                    ?.let { vm.removeItem(it, item.id, reason) }
+            },
         )
     }
 
@@ -374,7 +424,7 @@ private fun KeptAndroidApp(
             onChangePhoto = { photoFor = promise.id },
             onDelete = {
                 if (story?.promiseId == promise.id) story = null
-                vm.deletePromise(promise.id)
+                vm.removeItem(ArchivedCollection.PROMISES, promise.id)
             },
             onDismiss = { actionsFor = null },
         )

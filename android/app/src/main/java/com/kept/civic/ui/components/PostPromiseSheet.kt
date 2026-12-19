@@ -17,10 +17,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AddPhotoAlternate
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Link
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -116,7 +114,7 @@ fun PostPromiseSheet(
             if (linkEntry == null) {
                 TextAction(
                     text = "Or paste an image link",
-                    icon = Icons.Outlined.Link,
+                    icon = KeptIcon.LINK,
                     onClick = { linkEntry = "" },
                     color = KeptColors.InkSecondary,
                     modifier = Modifier.offset(x = (-10).dp),

@@ -21,8 +21,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.automirrored.rounded.OpenInNew
-import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -209,7 +207,7 @@ fun BlindspotsCard(blindspots: Blindspots) {
             BlindspotGroup("Missing") { blindspots.missingInfo.forEach { Bullet(it) } }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Icon(Icons.Outlined.Info, contentDescription = null, tint = KeptColors.InkMuted, modifier = Modifier.size(16.dp).padding(top = 1.dp))
+            LucideInfoIcon(tint = KeptColors.InkMuted, playOnAppear = true, modifier = Modifier.padding(top = 1.dp).size(16.dp))
             MetaText(CoverageAnalysis.NOT_SUPPRESSION, maxLines = Int.MAX_VALUE)
         }
     }
@@ -309,7 +307,7 @@ fun SourcesTabContent(
         }
     }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Icon(Icons.Outlined.Info, contentDescription = null, tint = KeptColors.InkMuted, modifier = Modifier.size(16.dp).padding(top = 1.dp))
+        LucideInfoIcon(tint = KeptColors.InkMuted, playOnAppear = true, modifier = Modifier.padding(top = 1.dp).size(16.dp))
         MetaText("How labels work: ${OutletDirectory.METHOD_SUMMARY}", maxLines = 8)
     }
 }
@@ -380,7 +378,7 @@ fun SourceSheet(
         }
         PrimaryButton(
             text = "Open article",
-            icon = Icons.AutoMirrored.Rounded.OpenInNew,
+            icon = KeptIcon.EXTERNAL_LINK,
             onClick = { onOpenUrl(source.url) },
             modifier = Modifier.fillMaxWidth(),
         )

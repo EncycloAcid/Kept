@@ -18,25 +18,26 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.outlined.Flag
-import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.kept.civic.data.HubEntry
 import com.kept.civic.data.HubEntryKind
 import com.kept.civic.data.ProfileHub
+import com.kept.civic.model.GraphNodeKind
 import com.kept.civic.model.PoliticianRecord
 import com.kept.civic.model.PoliticianRecordType
-import com.kept.civic.model.GraphNodeKind
 import com.kept.civic.model.PromiseStatus
 import com.kept.civic.model.RelationshipEdge
 import com.kept.civic.ui.theme.KeptColors
@@ -124,19 +125,23 @@ private fun HubEntry.dotColor(): Color = when {
 /** A tappable line naming the promise something is about. */
 @Composable
 fun PromiseLink(title: String, onClick: () -> Unit, modifier: Modifier = Modifier) =
-    HubLink(Icons.Outlined.Flag, title, onClick, modifier)
+    HubLink(KeptIcon.FLAG, title, onClick, modifier)
 
 @Composable
-private fun HubLink(icon: ImageVector, title: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+private fun HubLink(icon: KeptIcon, title: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    var tick by remember { mutableIntStateOf(0) }
     Row(
         modifier = modifier
             .clip(RoundedCornerShape(8.dp))
-            .clickable(onClick = onClick)
+            .clickable {
+                tick += 1
+                onClick()
+            }
             .padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Icon(icon, contentDescription = null, tint = KeptColors.Accent, modifier = Modifier.size(14.dp))
+        KeptAnimatedIcon(icon, KeptColors.Accent, Modifier.size(14.dp), trigger = tick)
         Text(
             title,
             style = MaterialTheme.typography.labelMedium,
@@ -267,7 +272,7 @@ fun WordsCard(
         }
         val pid = entry.promiseId
         if (pid != null && entry.promiseTitle != null) PromiseLink(entry.promiseTitle, onClick = { onOpenPromise(pid) })
-        if (onOpenSpeaker != null && entry.speaker.isNotBlank()) HubLink(Icons.Outlined.Person, entry.speaker, onOpenSpeaker)
+        if (onOpenSpeaker != null && entry.speaker.isNotBlank()) HubLink(KeptIcon.USER, entry.speaker, onOpenSpeaker)
         SourceLink(domain = entry.sourceDomain, title = entry.record?.sourceTitle.orEmpty(), onClick = onOpenSource)
     }
 }

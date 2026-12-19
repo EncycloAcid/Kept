@@ -11,13 +11,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Logout
-import androidx.compose.material.icons.automirrored.rounded.OpenInNew
-import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.HideImage
-import androidx.compose.material.icons.outlined.Link
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -29,7 +22,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.kept.civic.model.CivicPromise
@@ -41,11 +33,11 @@ import com.kept.civic.model.validateImageUrl
 import com.kept.civic.ui.theme.KeptColors
 import com.kept.civic.ui.theme.KeptSpace
 
-/** One tappable line in a menu sheet. */
+/** One tappable line in a menu sheet; its icon plays once when the sheet opens. */
 @Composable
-fun MenuRow(icon: ImageVector, label: String, onClick: () -> Unit, tint: Color = KeptColors.InkPrimary) {
+fun MenuRow(icon: KeptIcon, label: String, onClick: () -> Unit, tint: Color = KeptColors.InkPrimary) {
     MenuRow(
-        leading = { Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp)) },
+        leading = { KeptAnimatedIcon(icon, tint, Modifier.size(22.dp), playOnAppear = true) },
         label = label,
         onClick = onClick,
         tint = tint,
@@ -174,7 +166,7 @@ fun AccountSheet(
                     label = "Saved promises",
                     onClick = { onShowSaved(); onDismiss() },
                 )
-                MenuRow(Icons.AutoMirrored.Rounded.Logout, "Sign out", onClick = { onSignOut(); onDismiss() }, tint = KeptColors.InkSecondary)
+                MenuRow(KeptIcon.LOG_OUT, "Sign out", onClick = { onSignOut(); onDismiss() }, tint = KeptColors.InkSecondary)
             }
         }
     }
@@ -206,7 +198,7 @@ fun PostActionsSheet(
                 label = "Check the status",
                 onClick = { onDismiss(); onCheckStatus() },
             )
-            MenuRow(Icons.AutoMirrored.Rounded.OpenInNew, "Open original source", onClick = { onDismiss(); onOpenSource() })
+            MenuRow(KeptIcon.EXTERNAL_LINK, "Open original source", onClick = { onDismiss(); onOpenSource() })
             MenuRow(
                 leading = { LucideDiceIcon(tint = KeptColors.InkPrimary, playOnAppear = true, modifier = Modifier.size(22.dp)) },
                 label = "Surprise me",
@@ -218,15 +210,16 @@ fun PostActionsSheet(
                     label = if (promise.imageUrl.isBlank()) "Add a photo" else "Change photo",
                     onClick = { onDismiss(); onChangePhoto() },
                 )
-                MenuRow(Icons.Outlined.DeleteOutline, "Delete post", onClick = { confirmDelete = true }, tint = KeptColors.ErrorRed)
+                MenuRow(KeptIcon.TRASH, "Remove post", onClick = { confirmDelete = true }, tint = KeptColors.ErrorRed)
             }
         }
     }
     if (confirmDelete) {
         ConfirmDialog(
-            title = "Delete this post?",
-            text = "This removes the promise and everything attached to it: evidence, people, timeline and money records.",
-            confirmLabel = "Delete",
+            title = "Remove this post?",
+            text = "It leaves the feed, but it isn't erased: the Kept Archive keeps the promise and everything " +
+                "people added to it, marked as removed. No one can add to it after this. This can't be undone.",
+            confirmLabel = "Remove",
             onConfirm = { confirmDelete = false; onDismiss(); onDelete() },
             onDismiss = { confirmDelete = false },
         )
@@ -259,9 +252,9 @@ fun PhotoSheet(
                         picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                     },
                 )
-                MenuRow(Icons.Outlined.Link, "Paste an image link", onClick = { linkMode = true })
+                MenuRow(KeptIcon.LINK, "Paste an image link", onClick = { linkMode = true })
                 if (hasPhoto) {
-                    MenuRow(Icons.Outlined.HideImage, "Remove photo", onClick = { onChoose(null); onDismiss() }, tint = KeptColors.ErrorRed)
+                    MenuRow(KeptIcon.IMAGE_OFF, "Remove photo", onClick = { onChoose(null); onDismiss() }, tint = KeptColors.ErrorRed)
                 }
             }
         } else {
@@ -270,7 +263,7 @@ fun PhotoSheet(
                 onValueChange = { link = it; error = null },
                 label = "Image link",
                 placeholder = "https://…/photo.jpg",
-                leadingIcon = Icons.Outlined.Link,
+                leadingIcon = KeptIcon.LINK,
                 keyboardType = KeyboardType.Uri,
             )
             FormError(error)

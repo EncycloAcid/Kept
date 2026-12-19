@@ -4,6 +4,7 @@ import com.google.firebase.Firebase
 import com.google.firebase.app
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.auth
+import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.Source
@@ -18,11 +19,13 @@ import com.kept.civic.model.CivicPromise
 import com.kept.civic.model.CommunityInvestigation
 import com.kept.civic.model.ContributionReview
 import com.kept.civic.model.InvestigationType
+import com.kept.civic.model.InvestigationVersion
 import com.kept.civic.model.OfficialRole
 import com.kept.civic.model.PolicyCategory
 import com.kept.civic.model.PoliticianRecord
 import com.kept.civic.model.PoliticianRecordType
 import com.kept.civic.model.PromiseStatus
+import com.kept.civic.model.Removal
 import com.kept.civic.model.ResearchDepth
 import com.kept.civic.model.ReviewItem
 import com.kept.civic.model.ReviewOutcome
@@ -88,6 +91,7 @@ class KeptRepository {
                         endorseCount = (doc.getLong("endorseCount") ?: 0L).toInt(),
                         isPublic = doc.getBoolean("isPublic") ?: true,
                         createdAt = doc.getString("createdAt").orEmpty(),
+                        removal = doc.removal(),
                         updatedAt = doc.getString("updatedAt").orEmpty(),
                         imageUrl = doc.getString("imageUrl").orEmpty(),
                     ).let(SeedStoryCatalog::withCheckedSource)
@@ -120,6 +124,7 @@ class KeptRepository {
                         note = doc.getString("note").orEmpty(),
                         isPublic = doc.getBoolean("isPublic") ?: true,
                         createdAt = doc.getString("createdAt").orEmpty(),
+                        removal = doc.removal(),
                     )
                 }.sortedByDescending { it.createdAt }
                 onUpdate(list)
@@ -163,6 +168,7 @@ class KeptRepository {
                         sourceDomain = doc.getString("sourceDomain").orEmpty(),
                         isPublic = doc.getBoolean("isPublic") ?: true,
                         createdAt = doc.getString("createdAt").orEmpty(),
+                        removal = doc.removal(),
                     )
                 }
                 onUpdate(list)
@@ -191,6 +197,7 @@ class KeptRepository {
                         sourceDomain = doc.getString("sourceDomain").orEmpty(),
                         isPublic = doc.getBoolean("isPublic") ?: true,
                         createdAt = doc.getString("createdAt").orEmpty(),
+                        removal = doc.removal(),
                     )
                 }
                 onUpdate(list)
@@ -224,6 +231,7 @@ class KeptRepository {
                         sourceDomain = doc.getString("sourceDomain").orEmpty(),
                         isPublic = doc.getBoolean("isPublic") ?: true,
                         createdAt = doc.getString("createdAt").orEmpty(),
+                        removal = doc.removal(),
                     )
                 }
                 onUpdate(list)
@@ -258,6 +266,8 @@ class KeptRepository {
                         isPublic = doc.getBoolean("isPublic") ?: true,
                         createdAt = doc.getString("createdAt").orEmpty(),
                         updatedAt = doc.getString("updatedAt") ?: doc.getString("createdAt").orEmpty(),
+                        removal = doc.removal(),
+                        previousVersions = doc.previousVersions(),
                     )
                 }
                 onUpdate(list)
@@ -480,6 +490,10 @@ class KeptRepository {
         db.collection("investigations").add(payload).await()
     }
 
+    /**
+     * Saves a new version. The text it replaces is kept in previousVersions (the rules require an exact
+     * copy), so every version of an investigation stays in the Kept Archive.
+     */
     suspend fun reviseInvestigation(
         existing: CommunityInvestigation,
         title: String,
@@ -490,11 +504,22 @@ class KeptRepository {
         changeNote: String,
     ) {
         val now = nowIsoMillis()
-        val nextRev = existing.revisionCount + 1
+        val ref = db.collection("investigations").document(existing.id)
+        // Read the stored copy so the kept version matches it exactly.
+        val stored = ref.get(Source.SERVER).await()
+        val nextRev = (stored.getLong("revisionCount") ?: existing.revisionCount.toLong()).toInt() + 1
+        val notes = (stored.get("revisionNotes") as? List<*>)?.mapNotNull { it as? String } ?: existing.revisionNotes
         val cleanNote = changeNote.trim().take(180)
         val entry = "Rev $nextRev (${formatShortDate(now)}): $cleanNote"
-        val updatedNotes = existing.revisionNotes + entry
-        db.collection("investigations").document(existing.id).update(
+        val kept = (stored.get("previousVersions") as? List<*>).orEmpty() + mapOf(
+            "title" to stored.getString("title").orEmpty(),
+            "body" to stored.getString("body").orEmpty(),
+            "sourceUrl" to stored.getString("sourceUrl").orEmpty(),
+            "sourceTitle" to stored.getString("sourceTitle").orEmpty(),
+            "sourceDomain" to stored.getString("sourceDomain").orEmpty(),
+            "savedAt" to stored.getString("updatedAt").orEmpty(),
+        )
+        ref.update(
             mapOf(
                 "title" to title,
                 "body" to body,
@@ -502,42 +527,26 @@ class KeptRepository {
                 "sourceTitle" to sourceTitle,
                 "sourceDomain" to sourceDomain,
                 "revisionCount" to nextRev,
-                "revisionNotes" to updatedNotes,
+                "revisionNotes" to notes + entry,
+                "previousVersions" to kept,
                 "updatedAt" to now,
             ),
         ).await()
     }
 
-    suspend fun deleteInvestigation(investigationId: String) {
-        db.collection("investigations").document(investigationId).delete().await()
-    }
-
-    // Firestore has no cascading deletes, so the promise and everything attached to it go in
-    // one batched write: all of it is removed, or none of it is. The security rules let an owner
-    // delete other people's items only inside a write that also deletes their own promise, so
-    // nobody can quietly remove evidence from a promise that stays up.
-    suspend fun deletePromise(promiseId: String) {
-        val photoUrl = db.collection("promises").document(promiseId)
-            .get(Source.SERVER).await().getString("imageUrl").orEmpty()
-        val attached = PROMISE_CHILD_COLLECTIONS.flatMap { name ->
-            db.collection(name)
-                .whereEqualTo("promiseId", promiseId)
-                .whereEqualTo("isPublic", true)
-                .get(Source.SERVER)
-                .await()
-                .documents
-                .map { it.reference }
-        }
-        if (attached.size + 1 > MAX_BATCH_WRITES) {
-            throw IllegalStateException(
-                "This promise has too many attached items to delete from the app.",
-            )
-        }
-        val batch = db.batch()
-        attached.forEach { batch.delete(it) }
-        batch.delete(db.collection("promises").document(promiseId))
-        batch.commit().await()
-        deleteUploadedPhoto(photoUrl)
+    /**
+     * Takes an item out of the feed without deleting it: it stays in the Kept Archive, marked as
+     * removed. [reason] is optional for your own items; a moderator removing someone else's item
+     * must give one (10+ characters).
+     */
+    suspend fun removeItem(collection: ArchivedCollection, itemId: String, uid: String, reason: String) {
+        db.collection(collection.path).document(itemId).update(
+            mapOf(
+                "removedAt" to nowIsoMillis(),
+                "removedBy" to uid,
+                "removalReason" to reason.trim().take(200),
+            ),
+        ).await()
     }
 
     /** Uploads a prepared JPEG for [user] and returns its public download URL. */
@@ -564,22 +573,6 @@ class KeptRepository {
         runCatching { storage.getReferenceFromUrl(url).delete().await() }
     }
 
-    suspend fun deleteVerification(verificationId: String) {
-        db.collection("verifications").document(verificationId).delete().await()
-    }
-
-    suspend fun deleteStoryActor(actorId: String) {
-        db.collection("story_actors").document(actorId).delete().await()
-    }
-
-    suspend fun deleteStoryEvent(eventId: String) {
-        db.collection("story_events").document(eventId).delete().await()
-    }
-
-    suspend fun deleteStoryRecord(recordId: String) {
-        db.collection("story_records").document(recordId).delete().await()
-    }
-
     fun observePublicPoliticianRecords(
         onUpdate: (List<PoliticianRecord>) -> Unit,
     ): ListenerRegistration {
@@ -604,6 +597,7 @@ class KeptRepository {
                         sourceDomain = doc.getString("sourceDomain").orEmpty(),
                         isPublic = doc.getBoolean("isPublic") ?: true,
                         createdAt = doc.getString("createdAt").orEmpty(),
+                        removal = doc.removal(),
                         promiseId = doc.getString("promiseId").orEmpty(),
                     )
                 }
@@ -641,10 +635,6 @@ class KeptRepository {
         )
         if (promiseId.isNotBlank()) payload["promiseId"] = promiseId
         db.collection("politician_records").add(payload).await()
-    }
-
-    suspend fun deletePoliticianRecord(recordId: String) {
-        db.collection("politician_records").document(recordId).delete().await()
     }
 
     /**
@@ -823,17 +813,35 @@ class KeptRepository {
     }
 }
 
-// Collections whose documents belong to one promise through their promiseId field.
-private val PROMISE_CHILD_COLLECTIONS = listOf(
-    "verifications",
-    "endorsements",
-    "story_actors",
-    "story_events",
-    "story_records",
-    "investigations",
-    "source_ratings",
-)
-
-// Firestore allows at most 500 writes in one batch.
-private const val MAX_BATCH_WRITES = 500
 private const val STORAGE_URL_PREFIX = "https://firebasestorage.googleapis.com/"
+
+/** The collections the Kept Archive keeps: items in them are removed, never deleted, from the app. */
+enum class ArchivedCollection(val path: String) {
+    PROMISES("promises"),
+    VERIFICATIONS("verifications"),
+    STORY_ACTORS("story_actors"),
+    STORY_EVENTS("story_events"),
+    STORY_RECORDS("story_records"),
+    INVESTIGATIONS("investigations"),
+    POLITICIAN_RECORDS("politician_records"),
+}
+
+private fun DocumentSnapshot.removal(): Removal? {
+    val at = getString("removedAt").orEmpty()
+    if (at.isBlank()) return null
+    return Removal(at = at, by = getString("removedBy").orEmpty(), reason = getString("removalReason").orEmpty())
+}
+
+private fun DocumentSnapshot.previousVersions(): List<InvestigationVersion> =
+    (get("previousVersions") as? List<*>).orEmpty().mapNotNull { raw ->
+        val m = raw as? Map<*, *> ?: return@mapNotNull null
+        fun str(key: String) = m[key] as? String ?: ""
+        InvestigationVersion(
+            title = str("title"),
+            body = str("body"),
+            sourceUrl = str("sourceUrl"),
+            sourceTitle = str("sourceTitle"),
+            sourceDomain = str("sourceDomain"),
+            savedAt = str("savedAt"),
+        )
+    }

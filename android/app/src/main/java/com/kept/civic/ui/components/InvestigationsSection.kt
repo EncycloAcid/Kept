@@ -13,13 +13,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.FactCheck
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.outlined.Description
-import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.Flag
-import androidx.compose.material.icons.outlined.Hub
-import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -32,7 +26,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -138,11 +131,11 @@ private fun InvestigationCard(
 
     KeptCard {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Icon(investigation.contributionType.icon(), contentDescription = null, tint = KeptColors.InkSecondary, modifier = Modifier.size(16.dp))
+            KeptAnimatedIcon(investigation.contributionType.icon(), KeptColors.InkSecondary, Modifier.size(16.dp), playOnAppear = true)
             MetaText(investigation.contributionType.label, modifier = Modifier.weight(1f))
             if (canEdit) {
                 CircleIconButton(
-                    icon = Icons.Outlined.Edit,
+                    icon = KeptIcon.PENCIL,
                     contentDescription = "Revise",
                     onClick = { revising = !revising },
                     size = 32.dp,
@@ -379,10 +372,10 @@ private fun ReviseInvestigationForm(
     }
 }
 
-private fun InvestigationType.icon(): ImageVector = when (this) {
-    InvestigationType.SOURCE_DOCUMENT -> Icons.Outlined.Description
-    InvestigationType.MISSING_EVIDENCE -> Icons.Outlined.Search
-    InvestigationType.CORRECTION -> Icons.AutoMirrored.Outlined.FactCheck
-    InvestigationType.STORY_CONNECTION -> Icons.Outlined.Hub
-    InvestigationType.CLAIM_CHALLENGE -> Icons.Outlined.Flag
+private fun InvestigationType.icon(): KeptIcon = when (this) {
+    InvestigationType.SOURCE_DOCUMENT -> KeptIcon.FILE_TEXT
+    InvestigationType.MISSING_EVIDENCE -> KeptIcon.SEARCH
+    InvestigationType.CORRECTION -> KeptIcon.LIST_CHECKS
+    InvestigationType.STORY_CONNECTION -> KeptIcon.NETWORK
+    InvestigationType.CLAIM_CHALLENGE -> KeptIcon.FLAG
 }

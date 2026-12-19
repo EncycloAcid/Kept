@@ -6,12 +6,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AutoAwesome
-import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -99,7 +94,7 @@ fun SourceFields(
             onValueChange = onUrlChange,
             label = urlLabel,
             placeholder = "https://",
-            leadingIcon = Icons.Outlined.Link,
+            leadingIcon = KeptIcon.LINK,
             keyboardType = KeyboardType.Uri,
         )
         if (check is UrlValidation.Invalid) UrlHint(check) else ReadStatus(readState)
@@ -126,8 +121,8 @@ private fun ReadStatus(state: ReadState) {
     ) {
         when (state) {
             ReadState.Reading -> CircularProgressIndicator(Modifier.size(12.dp), color = color, strokeWidth = 1.5.dp)
-            is ReadState.Filled -> Icon(Icons.Outlined.AutoAwesome, contentDescription = null, tint = color, modifier = Modifier.size(14.dp))
-            else -> Icon(Icons.Outlined.Info, contentDescription = null, tint = color, modifier = Modifier.size(14.dp))
+            is ReadState.Filled -> LucideSparklesIcon(tint = color, playOnAppear = true, modifier = Modifier.size(14.dp))
+            else -> LucideInfoIcon(tint = color, playOnAppear = true, modifier = Modifier.size(14.dp))
         }
         Text(text, style = MaterialTheme.typography.labelSmall, color = color)
     }

@@ -17,9 +17,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -138,7 +135,7 @@ fun PointsTableCard() {
             modifier = Modifier.padding(KeptSpace.l),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Icon(Icons.Outlined.Info, contentDescription = null, tint = KeptColors.InkMuted, modifier = Modifier.size(16.dp).padding(top = 1.dp))
+            LucideInfoIcon(tint = KeptColors.InkMuted, playOnAppear = true, modifier = Modifier.padding(top = 1.dp).size(16.dp))
             MetaText(POINTS_RULE, maxLines = 4)
         }
     }
@@ -324,8 +321,11 @@ fun ReviewSheet(
     existing: ContributionReview?,
     onSubmit: suspend (ReviewOutcome, AccuracyFinding, ResearchDepth, Boolean, String) -> Boolean,
     onDismiss: () -> Unit,
+    /** Removes the item from view for everyone, with the reason above. Null hides the option. */
+    onRemove: ((reason: String) -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
+    var confirmRemove by remember(item.reviewId) { mutableStateOf(false) }
     val outcomes = ReviewOutcome.entries.filter {
         it != ReviewOutcome.COMPLETION_EVIDENCE || item.collection == ReviewedCollection.VERIFICATIONS
     }
@@ -404,5 +404,32 @@ fun ReviewSheet(
             },
         )
         MetaText(POINTS_RULE, maxLines = 3)
+        if (onRemove != null) {
+            Hairline()
+            TextAction(
+                text = "Remove from view",
+                icon = KeptIcon.TRASH,
+                color = KeptColors.ErrorRed,
+                onClick = {
+                    error = if (reason.trim().length < 10) "To remove it, write a reason of at least 10 characters." else null
+                    if (error == null) confirmRemove = true
+                },
+            )
+            MetaText("For spam, abuse or posts that break the rules. Your reason is public.", maxLines = 3)
+        }
+    }
+    if (confirmRemove && onRemove != null) {
+        ConfirmDialog(
+            title = "Remove this for everyone?",
+            text = "It leaves the story. The Kept Archive keeps a marker with the date and your reason, " +
+                "but not what it said. This can't be undone.",
+            confirmLabel = "Remove",
+            onConfirm = {
+                confirmRemove = false
+                onRemove(reason.trim())
+                onDismiss()
+            },
+            onDismiss = { confirmRemove = false },
+        )
     }
 }
