@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.OAuthProvider
+import com.kept.civic.data.SignInKeyRepair
 import com.google.firebase.firestore.ListenerRegistration
 import com.kept.civic.data.CoverageAnalysis
 import com.kept.civic.data.GeoDirectory
@@ -787,7 +788,14 @@ class KeptViewModel(
             }
             signedIn
         } catch (err: Exception) {
-            showMessage(err.localizedMessage ?: "Google Sign-In cancelled.")
+            if (SignInKeyRepair.isKeyError(err)) {
+                // A stale sign-in key on this phone. Firebase keeps the broken one loaded until
+                // Kept restarts, so clear it now and ask for a restart.
+                SignInKeyRepair.clear(activity.applicationContext, repo.auth.app.name)
+                showMessage("Sign-in couldn't start: an old saved key on this phone was blocking it. Kept has cleared it. Close Kept fully, open it again and sign in.")
+            } else {
+                showMessage(err.localizedMessage ?: "Google Sign-In cancelled.")
+            }
             null
         }
     }
