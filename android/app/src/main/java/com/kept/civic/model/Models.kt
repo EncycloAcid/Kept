@@ -130,6 +130,26 @@ enum class StatusFilter(val key: String, val label: String) {
     PENDING("pending", "Pending"),
 }
 
+/**
+ * How an item left the feed. Nothing is deleted from the app: a removed item stays in the
+ * Kept Archive, marked as removed, with who removed it (the author or a moderator) and why.
+ */
+data class Removal(
+    val at: String,
+    val by: String,
+    val reason: String,
+)
+
+/** A version of an investigation that a later revision replaced. */
+data class InvestigationVersion(
+    val title: String,
+    val body: String,
+    val sourceUrl: String,
+    val sourceTitle: String,
+    val sourceDomain: String,
+    val savedAt: String,
+)
+
 data class CivicPromise(
     val id: String,
     val ownerId: String,
@@ -152,6 +172,7 @@ data class CivicPromise(
     val updatedAt: String,
     /** Photo shown with the post: a Firebase Storage download URL or a pasted https link. Empty = use [backdropKey]. */
     val imageUrl: String = "",
+    val removal: Removal? = null,
 )
 
 data class SourceVerification(
@@ -166,6 +187,7 @@ data class SourceVerification(
     val note: String,
     val isPublic: Boolean,
     val createdAt: String,
+    val removal: Removal? = null,
 )
 
 data class StoryActor(
@@ -182,6 +204,7 @@ data class StoryActor(
     val isPublic: Boolean,
     val createdAt: String,
     val isSeedFallback: Boolean = false,
+    val removal: Removal? = null,
 )
 
 data class StoryEvent(
@@ -199,6 +222,7 @@ data class StoryEvent(
     val isPublic: Boolean,
     val createdAt: String,
     val isSeedFallback: Boolean = false,
+    val removal: Removal? = null,
 )
 
 data class StoryRecord(
@@ -221,6 +245,7 @@ data class StoryRecord(
     val isPublic: Boolean,
     val createdAt: String,
     val isSeedFallback: Boolean = false,
+    val removal: Removal? = null,
 )
 
 enum class InvestigationType(val value: String, val label: String, val promptHint: String) {
@@ -254,6 +279,9 @@ data class CommunityInvestigation(
     val createdAt: String,
     val updatedAt: String,
     val isSeedFallback: Boolean = false,
+    val removal: Removal? = null,
+    /** Earlier versions, oldest first: each revision keeps the text it replaced. */
+    val previousVersions: List<InvestigationVersion> = emptyList(),
 )
 
 data class ActorInvolvement(
@@ -340,6 +368,7 @@ data class PoliticianRecord(
     val isSeedFallback: Boolean = false,
     /** The promise this entry is about, if any ('' = none). Set once when it's added. */
     val promiseId: String = "",
+    val removal: Removal? = null,
 )
 
 data class DiscoveryHighlight(

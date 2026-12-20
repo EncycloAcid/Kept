@@ -16,10 +16,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowForward
-import androidx.compose.material.icons.rounded.MoreHoriz
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -32,9 +28,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.kept.civic.model.CivicPromise
 import com.kept.civic.model.PromiseStatus
@@ -142,10 +139,9 @@ fun PromiseReelSlide(
                         style = MaterialTheme.typography.labelLarge,
                         color = KeptColors.Canvas,
                     )
-                    Icon(
-                        Icons.AutoMirrored.Rounded.ArrowForward,
-                        contentDescription = null,
+                    LucideArrowRightIcon(
                         tint = KeptColors.Canvas,
+                        playOnAppear = true,
                         modifier = Modifier.size(16.dp),
                     )
                 }
@@ -193,7 +189,7 @@ fun PromiseReelSlide(
                     )
                 }
                 RailAction(
-                    icon = Icons.Rounded.MoreHoriz,
+                    icon = KeptIcon.ELLIPSIS,
                     label = "More",
                     contentDescription = "More actions",
                     onClick = onMore,
@@ -203,9 +199,10 @@ fun PromiseReelSlide(
     }
 }
 
+/** A rail button whose icon plays when tapped. */
 @Composable
 private fun RailAction(
-    icon: ImageVector,
+    icon: KeptIcon,
     label: String,
     contentDescription: String,
     onClick: () -> Unit,
@@ -213,13 +210,24 @@ private fun RailAction(
     tint: Color = KeptColors.InkPrimary,
     enabled: Boolean = true,
 ) {
+    var tick by remember { mutableStateOf(0) }
     RailCustomAction(
         label = label,
-        onClick = onClick,
+        onClick = {
+            tick += 1
+            onClick()
+        },
         container = container,
         enabled = enabled,
     ) {
-        Icon(icon, contentDescription = contentDescription, tint = tint, modifier = Modifier.size(22.dp))
+        KeptAnimatedIcon(
+            icon,
+            tint,
+            Modifier
+                .size(22.dp)
+                .semantics { this.contentDescription = contentDescription },
+            trigger = tick,
+        )
     }
 }
 

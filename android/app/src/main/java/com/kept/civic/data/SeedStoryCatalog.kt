@@ -21,7 +21,7 @@ import com.kept.civic.model.TimelineStage
 object SeedStoryCatalog {
 
     // Sources, reused below so each link is written once.
-    private object Src {
+    internal object Src {
         // Boston
         const val BOS_PROGRAM = "https://www.boston.gov/departments/transportation/free-route-23-28-and-29-bus-program"
         const val BOS_REPORT = "https://www.boston.gov/sites/default/files/file/2023/03/Fare%20Free%20Mid%20Program%20Report.pdf"

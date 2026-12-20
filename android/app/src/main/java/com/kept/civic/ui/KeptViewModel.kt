@@ -6,14 +6,25 @@ import androidx.lifecycle.viewModelScope
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.OAuthProvider
+import com.kept.civic.data.SignInKeyRepair
 import com.google.firebase.firestore.ListenerRegistration
 import com.kept.civic.data.CoverageAnalysis
 import com.kept.civic.data.GeoDirectory
+import com.kept.civic.data.ArchiveEntry
+import com.kept.civic.data.ArchivedCollection
+import com.kept.civic.data.AuthorProfile
+import com.kept.civic.data.AuthorProfiles
+import com.kept.civic.data.AuthorSources
+import com.kept.civic.data.Newsroom
+import com.kept.civic.data.NewsroomRepository
+import com.kept.civic.data.SeedNewsroom
+import com.kept.civic.data.KeptArchive
 import com.kept.civic.data.KeptRepository
 import com.kept.civic.data.PhotoPrep
 import com.kept.civic.data.ProfileHub
 import com.kept.civic.data.ProfileHubData
 import com.kept.civic.data.PromiseEndorsement
+import com.kept.civic.data.RemovedItems
 import com.kept.civic.data.SeedPoliticianCatalog
 import com.kept.civic.data.SeedStoryCatalog
 import com.kept.civic.model.AccuracyFinding
@@ -22,6 +33,9 @@ import com.kept.civic.model.ActorRoleType
 import com.kept.civic.model.BackdropKey
 import com.kept.civic.model.CivicPromise
 import com.kept.civic.model.CommunityInvestigation
+import com.kept.civic.model.CommunityKind
+import com.kept.civic.model.CommunityReply
+import com.kept.civic.model.CommunityThread
 import com.kept.civic.model.ContributionReview
 import com.kept.civic.model.DiscoveryHighlight
 import com.kept.civic.model.GeoDiscoveryResult
@@ -31,6 +45,12 @@ import com.kept.civic.model.GeoSelection
 import com.kept.civic.model.GeoStoryHit
 import com.kept.civic.model.GraphNodeKind
 import com.kept.civic.model.InvestigationType
+import com.kept.civic.model.NewsDraft
+import com.kept.civic.model.NewsEvidence
+import com.kept.civic.model.NewsEvidenceType
+import com.kept.civic.model.NewsPerson
+import com.kept.civic.model.NewsPost
+import com.kept.civic.model.NewsStatus
 import com.kept.civic.model.OfficialRole
 import com.kept.civic.model.PhotoChoice
 import com.kept.civic.model.PolicyCategory
@@ -94,7 +114,105 @@ data class KeptUiState(
     /** Moderator decisions; the only source of Kept Points and reputation. */
     val reviews: List<ContributionReview> = emptyList(),
     val isModerator: Boolean = false,
+    /** Items people removed. They're out of the feed and stories, but the Kept Archive keeps them. */
+    val removed: RemovedItems = RemovedItems(),
+    /** Published Newsroom reports, removed ones included (they stay readable, marked as removed). */
+    val newsPosts: List<NewsPost> = emptyList(),
+    /** The signed-in person's own reports, the ones they co-write and the ones they're invited to. */
+    val myNewsPosts: List<NewsPost> = emptyList(),
+    /** Reports waiting for a moderator (moderators only). */
+    val reviewNewsPosts: List<NewsPost> = emptyList(),
+    val newsEvidence: List<NewsEvidence> = emptyList(),
+    val communityThreads: List<CommunityThread> = emptyList(),
+    val communityReplies: List<CommunityReply> = emptyList(),
+    /** Ratings for the sources of the report that's open ([postRatingsId]). */
+    val postRatings: List<SourceRating> = emptyList(),
+    val postRatingsId: String? = null,
+    val uploadingDocument: Boolean = false,
 ) {
+    /** Every report this person can see, built-in ones included. The newest copy of each wins. */
+    val allNewsPosts: List<NewsPost>
+        get() = (SeedNewsroom.posts + newsPosts + myNewsPosts + reviewNewsPosts)
+            .groupBy { it.id }
+            .map { (_, copies) -> copies.maxWith(compareBy<NewsPost>({ it.history.size }, { it.corrections.size }, { it.updatedAt })) }
+
+    fun postById(id: String): NewsPost? = allNewsPosts.firstOrNull { it.id == id }
+
+    /** The Newsroom: published reports, developing stories first, then newest first. */
+    val newsroomFeed: List<NewsPost>
+        get() = Newsroom.ordered(allNewsPosts)
+
+    /** Reports the signed-in person writes, co-writes or is invited to, most recently changed first. */
+    val myDesk: List<NewsPost>
+        get() {
+            val uid = user?.uid ?: return emptyList()
+            return allNewsPosts.filter { !it.isSeed && (it.isAuthor(uid) || it.isInvited(uid)) }
+                .sortedByDescending { it.updatedAt }
+        }
+
+    /** Something on the desk needs the person: an invitation, or a report returned for changes. */
+    val deskNeedsAttention: Boolean
+        get() {
+            val uid = user?.uid ?: return false
+            return myDesk.any { it.isInvited(uid) || (it.status == NewsStatus.RETURNED && it.isAuthor(uid)) }
+        }
+
+    /** Reports in review that this moderator may decide: never their own. */
+    val newsReviewQueue: List<NewsPost>
+        get() {
+            val uid = user?.uid
+            return reviewNewsPosts.filter { it.status == NewsStatus.IN_REVIEW && !it.isAuthor(uid) }.sortedBy { it.updatedAt }
+        }
+
+    fun evidenceFor(postId: String): List<NewsEvidence> =
+        newsEvidence.filter { it.postId == postId }.sortedByDescending { it.createdAt }
+
+    /** Community discussions still standing, newest first. */
+    val liveThreads: List<CommunityThread>
+        get() = communityThreads.filter { it.removal == null }.sortedByDescending { it.createdAt }
+
+    fun threadById(id: String): CommunityThread? = communityThreads.firstOrNull { it.id == id }
+
+    fun repliesFor(threadId: String): List<CommunityReply> =
+        communityReplies.filter { it.threadId == threadId }.sortedBy { it.createdAt }
+
+    /** The published investigation a discussion grew into, if there is one. */
+    fun investigationFromThread(threadId: String): NewsPost? =
+        newsroomFeed.firstOrNull { it.fromThreadId == threadId }
+
+    /** Published reports linked to a Kept story. */
+    fun reportsForPromise(promiseId: String): List<NewsPost> =
+        newsroomFeed.filter { promiseId in it.relatedPromiseIds }
+
+    fun authorSources(): AuthorSources {
+        val allPosts = allNewsPosts
+        val titles = buildMap {
+            reviewItems.forEach { put(it.reviewId, it.title.ifBlank { it.promiseTitle }) }
+        }
+        return AuthorSources(
+            promises = allPromises,
+            verifications = verificationsByPromise.values.flatten(),
+            actors = allActors,
+            events = SeedStoryCatalog.events + firestoreEvents,
+            records = SeedStoryCatalog.records + firestoreRecords,
+            investigations = SeedStoryCatalog.investigations + firestoreInvestigations,
+            politicianRecords = SeedPoliticianCatalog.records + firestorePoliticianRecords,
+            posts = allPosts,
+            evidence = newsEvidence,
+            threads = communityThreads,
+            replies = communityReplies,
+            reviews = reviews,
+            reviewTitles = titles,
+        )
+    }
+
+    fun authorProfileFor(uid: String, fallbackName: String = "Civic Contributor"): AuthorProfile =
+        AuthorProfiles.build(uid, authorSources(), fallbackName)
+
+    /** People to invite as co-authors: everyone who has published on Kept, minus the team. */
+    fun coAuthorDirectory(exclude: Set<String>): List<NewsPerson> =
+        AuthorProfiles.directory(authorSources(), exclude)
+
     val endorsedIds: Set<String>
         get() {
             val uid = user?.uid ?: return emptySet()
@@ -214,6 +332,22 @@ data class KeptUiState(
                         },
                     )?.let(::add)
                 }
+                // Evidence people added to published reports. Its "story" is the report.
+                val headlines = newsPosts.associate { it.id to it.headline }
+                newsEvidence.filter { it.removal == null }.forEach { e ->
+                    val headline = headlines[e.postId] ?: return@forEach
+                    add(
+                        ReviewItem(
+                            ReviewedCollection.NEWSROOM_EVIDENCE, e.id, e.postId, headline, e.ownerId, e.authorName,
+                            "Evidence on a report: ${e.type.label}", e.sourceTitle, e.note, e.sourceUrl, e.sourceDomain, e.createdAt,
+                            when (e.type) {
+                                NewsEvidenceType.SUPPORTING -> ReviewOutcome.SUPPORTING_EVIDENCE
+                                NewsEvidenceType.CORRECTION -> ReviewOutcome.CORRECTION
+                                NewsEvidenceType.MISSING_CONTEXT -> ReviewOutcome.MISSING_CONTEXT
+                            },
+                        ),
+                    )
+                }
             }
         }
 
@@ -263,6 +397,25 @@ data class KeptUiState(
             )
         },
     )
+
+    /**
+     * Everything ever published on Kept as Kept Archive entries: live and removed items, seeded
+     * and community ones. Built on demand; remember it against the state.
+     */
+    fun archiveEntries(): List<ArchiveEntry> {
+        val promises = allPromises + removed.promises
+        val ids = promises.map { it.id }.toSet()
+        return KeptArchive.build(
+            promises = promises,
+            verifications = verificationsByPromise.values.flatten() + removed.verifications,
+            actors = SeedStoryCatalog.actors.filter { it.promiseId in ids } + firestoreActors + removed.actors,
+            events = SeedStoryCatalog.events.filter { it.promiseId in ids } + firestoreEvents + removed.events,
+            records = SeedStoryCatalog.records.filter { it.promiseId in ids } + firestoreRecords + removed.records,
+            investigations = SeedStoryCatalog.investigations.filter { it.promiseId in ids } +
+                firestoreInvestigations + removed.investigations,
+            politicianRecords = SeedPoliticianCatalog.records + firestorePoliticianRecords + removed.politicianRecords,
+        )
+    }
 
     /** Statements, responses and votes people linked to this promise from a profile, newest first. */
     fun politicianRecordsForPromise(promiseId: String): List<PoliticianRecord> =
@@ -525,6 +678,7 @@ data class KeptUiState(
 
 class KeptViewModel(
     private val repo: KeptRepository = KeptRepository(),
+    private val newsRepo: NewsroomRepository = NewsroomRepository(),
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(KeptUiState(user = repo.auth.currentUser))
@@ -542,10 +696,16 @@ class KeptViewModel(
     private var reviewsListener: ListenerRegistration? = null
     private var moderatorListener: ListenerRegistration? = null
     private var moderatorUid: String? = null
+    private var newsListeners: List<ListenerRegistration> = emptyList()
+    private var myNewsListeners: List<ListenerRegistration> = emptyList()
+    private var myNewsUid: String? = null
+    private var newsReviewListener: ListenerRegistration? = null
+    private var postRatingsListener: ListenerRegistration? = null
 
     private val authListener = FirebaseAuth.AuthStateListener { firebaseAuth ->
         val nextUser = firebaseAuth.currentUser
         watchModerator(nextUser?.uid)
+        watchMyNews(nextUser?.uid)
         _uiState.update { current ->
             current.copy(
                 user = nextUser,
@@ -562,7 +722,8 @@ class KeptViewModel(
         repo.auth.addAuthStateListener(authListener)
 
         promisesListener = repo.observePublicPromises(
-            onUpdate = { incoming ->
+            onUpdate = { everything ->
+                val (removedPromises, incoming) = everything.partition { it.removal != null }
                 _uiState.update { current ->
                     val incomingIds = incoming.map { it.id }.toSet()
                     val nextOrder = if (current.feedOrderIds.isEmpty()) {
@@ -577,6 +738,7 @@ class KeptViewModel(
                         loading = false,
                         allPromises = incoming,
                         feedOrderIds = nextOrder,
+                        removed = current.removed.copy(promises = removedPromises),
                     )
                 }
             },
@@ -586,9 +748,12 @@ class KeptViewModel(
         )
 
         verificationsListener = repo.observePublicVerifications(
-            onUpdate = { list ->
+            onUpdate = { everything ->
+                val (removedList, list) = everything.partition { it.removal != null }
                 val grouped = list.groupBy { it.promiseId }
-                _uiState.update { it.copy(verificationsByPromise = grouped) }
+                _uiState.update {
+                    it.copy(verificationsByPromise = grouped, removed = it.removed.copy(verifications = removedList))
+                }
             },
             onError = { /* non-fatal */ },
         )
@@ -597,28 +762,69 @@ class KeptViewModel(
             _uiState.update { it.copy(endorsements = list) }
         }
 
-        actorsListener = repo.observePublicStoryActors { list ->
-            _uiState.update { it.copy(firestoreActors = list) }
+        actorsListener = repo.observePublicStoryActors { everything ->
+            val (removedList, list) = everything.partition { it.removal != null }
+            _uiState.update { it.copy(firestoreActors = list, removed = it.removed.copy(actors = removedList)) }
         }
 
-        eventsListener = repo.observePublicStoryEvents { list ->
-            _uiState.update { it.copy(firestoreEvents = list) }
+        eventsListener = repo.observePublicStoryEvents { everything ->
+            val (removedList, list) = everything.partition { it.removal != null }
+            _uiState.update { it.copy(firestoreEvents = list, removed = it.removed.copy(events = removedList)) }
         }
 
-        recordsListener = repo.observePublicStoryRecords { list ->
-            _uiState.update { it.copy(firestoreRecords = list) }
+        recordsListener = repo.observePublicStoryRecords { everything ->
+            val (removedList, list) = everything.partition { it.removal != null }
+            _uiState.update { it.copy(firestoreRecords = list, removed = it.removed.copy(records = removedList)) }
         }
 
-        politicianRecordsListener = repo.observePublicPoliticianRecords { list ->
-            _uiState.update { it.copy(firestorePoliticianRecords = list) }
+        politicianRecordsListener = repo.observePublicPoliticianRecords { everything ->
+            val (removedList, list) = everything.partition { it.removal != null }
+            _uiState.update { it.copy(firestorePoliticianRecords = list, removed = it.removed.copy(politicianRecords = removedList)) }
         }
 
-        investigationsListener = repo.observePublicInvestigations { list ->
-            _uiState.update { it.copy(firestoreInvestigations = list) }
+        investigationsListener = repo.observePublicInvestigations { everything ->
+            val (removedList, list) = everything.partition { it.removal != null }
+            _uiState.update { it.copy(firestoreInvestigations = list, removed = it.removed.copy(investigations = removedList)) }
         }
 
         reviewsListener = repo.observePublicReviews { list ->
             _uiState.update { it.copy(reviews = list) }
+        }
+
+        newsListeners = listOf(
+            newsRepo.observePublicPosts(
+                onUpdate = { list -> _uiState.update { it.copy(newsPosts = list) } },
+                onError = { /* non-fatal: the Newsroom shows its built-in reports */ },
+            ),
+            newsRepo.observePublicEvidence { list -> _uiState.update { it.copy(newsEvidence = list) } },
+            newsRepo.observePublicThreads { list -> _uiState.update { it.copy(communityThreads = list) } },
+            newsRepo.observePublicReplies { list -> _uiState.update { it.copy(communityReplies = list) } },
+        )
+    }
+
+    /** Listens to the signed-in person's own reports, drafts included. */
+    private fun watchMyNews(uid: String?) {
+        if (uid == myNewsUid) return
+        myNewsListeners.forEach { it.remove() }
+        myNewsListeners = emptyList()
+        myNewsUid = uid
+        _uiState.update { it.copy(myNewsPosts = emptyList()) }
+        if (uid == null) return
+        myNewsListeners = newsRepo.observeMyPosts(uid) { list ->
+            _uiState.update { if (it.user?.uid == uid) it.copy(myNewsPosts = list) else it }
+        }
+    }
+
+    /** Moderators also see the reports waiting for review. */
+    private fun watchNewsReview(isModerator: Boolean) {
+        newsReviewListener?.remove()
+        newsReviewListener = null
+        if (!isModerator) {
+            _uiState.update { it.copy(reviewNewsPosts = emptyList()) }
+            return
+        }
+        newsReviewListener = newsRepo.observeReviewQueue { list ->
+            _uiState.update { it.copy(reviewNewsPosts = list) }
         }
     }
 
@@ -628,9 +834,12 @@ class KeptViewModel(
         moderatorListener = null
         moderatorUid = uid
         _uiState.update { it.copy(isModerator = false) }
+        watchNewsReview(false)
         if (uid == null) return
         moderatorListener = repo.observeModerator(uid) { isMod ->
+            val changed = _uiState.value.isModerator != isMod
             _uiState.update { if (it.user?.uid == uid) it.copy(isModerator = isMod) else it }
+            if (changed) watchNewsReview(isMod)
         }
     }
 
@@ -647,6 +856,10 @@ class KeptViewModel(
         sourceRatingsListener?.remove()
         reviewsListener?.remove()
         moderatorListener?.remove()
+        newsListeners.forEach { it.remove() }
+        myNewsListeners.forEach { it.remove() }
+        newsReviewListener?.remove()
+        postRatingsListener?.remove()
         super.onCleared()
     }
 
@@ -752,7 +965,14 @@ class KeptViewModel(
             }
             signedIn
         } catch (err: Exception) {
-            showMessage(err.localizedMessage ?: "Google Sign-In cancelled.")
+            if (SignInKeyRepair.isKeyError(err)) {
+                // A stale sign-in key on this phone. Firebase keeps the broken one loaded until
+                // Kept restarts, so clear it now and ask for a restart.
+                SignInKeyRepair.clear(activity.applicationContext, repo.auth.app.name)
+                showMessage("Sign-in couldn't start: an old saved key on this phone was blocking it. Kept has cleared it. Close Kept fully, open it again and sign in.")
+            } else {
+                showMessage(err.localizedMessage ?: "Google Sign-In cancelled.")
+            }
             null
         }
     }
@@ -790,7 +1010,8 @@ class KeptViewModel(
 
     private fun myRating(promiseId: String, sourceUrl: String, uid: String): SourceRating? {
         val docId = SourceKeys.ratingDocId(promiseId, sourceUrl, uid)
-        return _uiState.value.sourceRatings.firstOrNull { it.id == docId }
+        val state = _uiState.value
+        return (state.sourceRatings + state.postRatings).firstOrNull { it.id == docId }
     }
 
     /** Sets one answer on the user's rating of a source; picking the same answer again clears it. */
@@ -1242,80 +1463,326 @@ class KeptViewModel(
         }
     }
 
-    fun deletePromise(promiseId: String) {
+    /**
+     * Takes an item out of the feed. Nothing is deleted: it stays in the Kept Archive, marked as
+     * removed. Moderators removing someone else's item must give a reason (the rules check it).
+     */
+    fun removeItem(collection: ArchivedCollection, itemId: String, reason: String = "") {
         viewModelScope.launch {
+            val uid = _uiState.value.user?.uid
+            if (uid == null) {
+                showMessage("Sign in to remove something you added.")
+                return@launch
+            }
             try {
-                repo.deletePromise(promiseId)
-                showMessage("Promise removed, along with its evidence and story details")
+                repo.removeItem(collection, itemId, uid, reason)
+                showMessage(
+                    if (collection == ArchivedCollection.PROMISES) {
+                        "Post removed. The Kept Archive keeps it, marked as removed."
+                    } else {
+                        "Removed. The Kept Archive keeps it, marked as removed."
+                    },
+                )
             } catch (err: Exception) {
-                showMessage(err.localizedMessage ?: "Could not delete promise.")
+                showMessage(err.localizedMessage ?: "Could not remove it.")
             }
         }
     }
 
-    fun deleteVerification(verificationId: String) {
+    // ---------------------------------------------------------------------------------------
+    // Kept Newsroom and Community
+    // ---------------------------------------------------------------------------------------
+
+    /** Starts listening to the source ratings of one report; call when a report opens. */
+    fun watchPostRatings(postId: String) {
+        if (_uiState.value.postRatingsId == postId && postRatingsListener != null) return
+        postRatingsListener?.remove()
+        _uiState.update { it.copy(postRatings = emptyList(), postRatingsId = postId) }
+        postRatingsListener = repo.observeSourceRatings(postId) { list ->
+            _uiState.update { current -> if (current.postRatingsId == postId) current.copy(postRatings = list) else current }
+        }
+    }
+
+    fun stopWatchingPostRatings(postId: String) {
+        if (_uiState.value.postRatingsId != postId) return
+        postRatingsListener?.remove()
+        postRatingsListener = null
+        _uiState.update { it.copy(postRatings = emptyList(), postRatingsId = null) }
+    }
+
+    /** Saves a draft, starting it if [existing] is null. Returns the report's ID, or null if it failed. */
+    suspend fun saveNewsDraft(activity: Activity, existing: NewsPost?, draft: NewsDraft): String? {
+        val activeUser = ensureSignedIn(activity) ?: return null
+        return try {
+            val id = if (existing == null) {
+                newsRepo.createDraft(activeUser, draft)
+            } else {
+                newsRepo.saveDraft(existing, draft)
+                if (existing.ownerId == activeUser.uid && existing.invites != draft.invites) {
+                    newsRepo.setInvites(existing, draft.invites)
+                }
+                existing.id
+            }
+            showMessage("Draft saved. Only you${if (draft.invites.isNotEmpty() || existing?.coAuthors?.isNotEmpty() == true) " and your co-authors" else ""} can see it.")
+            id
+        } catch (err: Exception) {
+            showMessage(err.localizedMessage ?: "Could not save the draft.")
+            null
+        }
+    }
+
+    /** Saves the latest text and sends the report to a moderator. Returns its ID once sent. */
+    suspend fun submitNews(activity: Activity, existing: NewsPost?, draft: NewsDraft): String? {
+        if (!Newsroom.canSubmit(draft)) {
+            showMessage("Finish the checklist before sending it for review.")
+            return null
+        }
+        val activeUser = ensureSignedIn(activity) ?: return null
+        return try {
+            val post = existing ?: run {
+                val id = newsRepo.createDraft(activeUser, draft)
+                NewsPost(
+                    id = id, ownerId = activeUser.uid, authorName = publicAuthorName(activeUser.displayName),
+                    invites = draft.invites, kind = draft.kind, section = draft.section, headline = draft.headline,
+                    body = draft.body, sources = draft.sources, status = NewsStatus.DRAFT, createdAt = "", updatedAt = "",
+                )
+            }
+            if (existing != null && existing.ownerId == activeUser.uid && existing.invites != draft.invites) {
+                newsRepo.setInvites(existing, draft.invites)
+            }
+            newsRepo.submit(post, activeUser.uid, draft)
+            showMessage("Sent for review. A moderator checks it before anyone else can see it.")
+            post.id
+        } catch (err: Exception) {
+            showMessage(err.localizedMessage ?: "Could not send it for review.")
+            null
+        }
+    }
+
+    fun withdrawNews(activity: Activity, post: NewsPost) {
         viewModelScope.launch {
+            val activeUser = ensureSignedIn(activity) ?: return@launch
             try {
-                repo.deleteVerification(verificationId)
-                showMessage("Verification removed")
+                newsRepo.withdraw(post, activeUser.uid)
+                showMessage("Back in your drafts.")
             } catch (err: Exception) {
-                showMessage(err.localizedMessage ?: "Could not delete verification.")
+                showMessage(err.localizedMessage ?: "Could not withdraw it.")
             }
         }
     }
 
-    fun deleteStoryActor(actorId: String) {
+    /** A moderator's decision on a report in review. Returns true once saved. */
+    suspend fun decideNews(activity: Activity, post: NewsPost, status: NewsStatus, note: String): Boolean {
+        val activeUser = ensureSignedIn(activity) ?: return false
+        if (!_uiState.value.isModerator) {
+            showMessage("Only moderators can publish reports.")
+            return false
+        }
+        if (post.isAuthor(activeUser.uid)) {
+            showMessage("Another moderator has to review a report you wrote.")
+            return false
+        }
+        return try {
+            newsRepo.decide(post, activeUser.uid, status, note)
+            showMessage(
+                when (status) {
+                    NewsStatus.PUBLISHED -> "Published to the Kept Newsroom."
+                    NewsStatus.RETURNED -> "Returned to the authors with your notes."
+                    else -> "Marked as not published, with your reason."
+                },
+            )
+            true
+        } catch (err: Exception) {
+            showMessage(err.localizedMessage ?: "Could not save the decision.")
+            false
+        }
+    }
+
+    suspend fun reviseNews(activity: Activity, post: NewsPost, draft: NewsDraft, note: String): Boolean {
+        val activeUser = ensureSignedIn(activity) ?: return false
+        if (post.revisionCount > Newsroom.MAX_REVISIONS) {
+            showMessage("This report has reached its limit of ${Newsroom.MAX_REVISIONS} revisions. Add a correction instead.")
+            return false
+        }
+        if (!Newsroom.canSubmit(draft)) {
+            showMessage("A published report still needs everything on the checklist.")
+            return false
+        }
+        return try {
+            newsRepo.revise(post, activeUser.uid, draft, note)
+            showMessage("Revised. The earlier version stays readable in the editorial history.")
+            true
+        } catch (err: Exception) {
+            showMessage(err.localizedMessage ?: "Could not save the revision.")
+            false
+        }
+    }
+
+    suspend fun correctNews(activity: Activity, post: NewsPost, text: String): Boolean {
+        val activeUser = ensureSignedIn(activity) ?: return false
+        if (post.corrections.size >= Newsroom.MAX_CORRECTIONS) {
+            showMessage("This report has reached its limit of corrections.")
+            return false
+        }
+        val byName = if (post.isAuthor(activeUser.uid)) publicAuthorName(activeUser.displayName) else "Kept moderator"
+        return try {
+            newsRepo.addCorrection(post, activeUser.uid, byName, text)
+            showMessage("Correction published. It stays on the report for good.")
+            true
+        } catch (err: Exception) {
+            showMessage(err.localizedMessage ?: "Could not add the correction.")
+            false
+        }
+    }
+
+    fun deleteNewsDraft(post: NewsPost, onDone: () -> Unit = {}) {
         viewModelScope.launch {
             try {
-                repo.deleteStoryActor(actorId)
-                showMessage("Removed stakeholder from story")
+                newsRepo.deleteDraft(post.id)
+                showMessage("Draft deleted.")
+                onDone()
             } catch (err: Exception) {
-                showMessage(err.localizedMessage ?: "Could not remove stakeholder.")
+                showMessage(err.localizedMessage ?: "Could not delete the draft.")
             }
         }
     }
 
-    fun deleteStoryEvent(eventId: String) {
+    fun respondToInvite(activity: Activity, post: NewsPost, accept: Boolean) {
         viewModelScope.launch {
+            val activeUser = ensureSignedIn(activity) ?: return@launch
             try {
-                repo.deleteStoryEvent(eventId)
-                showMessage("Removed timeline event")
+                if (accept) newsRepo.acceptInvite(post, activeUser) else newsRepo.declineInvite(post, activeUser.uid)
+                showMessage(if (accept) "You're a co-author now." else "Invitation declined.")
             } catch (err: Exception) {
-                showMessage(err.localizedMessage ?: "Could not remove timeline event.")
+                showMessage(err.localizedMessage ?: "Could not answer the invitation.")
             }
         }
     }
 
-    fun deleteStoryRecord(recordId: String) {
+    /** A co-author leaves, or the owner takes a co-author off, before the report is published. */
+    fun removeFromByline(activity: Activity, post: NewsPost, uid: String) {
         viewModelScope.launch {
+            val activeUser = ensureSignedIn(activity) ?: return@launch
             try {
-                repo.deleteStoryRecord(recordId)
-                showMessage("Removed record from story")
+                if (uid == activeUser.uid) newsRepo.leave(post, uid) else newsRepo.removeCoAuthor(post, uid)
+                showMessage(if (uid == activeUser.uid) "You've left this report." else "Co-author removed.")
             } catch (err: Exception) {
-                showMessage(err.localizedMessage ?: "Could not remove record.")
+                showMessage(err.localizedMessage ?: "Could not change the byline.")
             }
         }
     }
 
-    fun deleteInvestigation(investigationId: String) {
-        viewModelScope.launch {
-            try {
-                repo.deleteInvestigation(investigationId)
-                showMessage("Removed community investigation")
-            } catch (err: Exception) {
-                showMessage(err.localizedMessage ?: "Could not remove contribution.")
+    /** Uploads a PDF picked on the phone and returns it as a source, or null if it failed. */
+    suspend fun uploadNewsDocument(activity: Activity, uri: android.net.Uri): com.kept.civic.model.NewsSource? {
+        val activeUser = ensureSignedIn(activity) ?: return null
+        val resolver = activity.contentResolver
+        val type = resolver.getType(uri).orEmpty()
+        if (type != "application/pdf") {
+            showMessage("Attach a PDF document.")
+            return null
+        }
+        _uiState.update { it.copy(uploadingDocument = true) }
+        return try {
+            val bytes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                resolver.openInputStream(uri)?.use { input -> input.readBytes() }
             }
+            when {
+                bytes == null || bytes.isEmpty() -> {
+                    showMessage("Couldn't read that file.")
+                    null
+                }
+                bytes.size >= 10 * 1024 * 1024 -> {
+                    showMessage("Documents must be under 10 MB.")
+                    null
+                }
+                else -> {
+                    val url = newsRepo.uploadDocument(activeUser, bytes)
+                    val name = resolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
+                        ?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+                        ?.substringBeforeLast('.')
+                        ?.replace('_', ' ')
+                        ?.trim()
+                        .orEmpty()
+                    com.kept.civic.model.NewsSource(
+                        kind = com.kept.civic.model.NewsSourceKind.DOCUMENT,
+                        url = url,
+                        title = name.ifBlank { "Attached document" }.take(140),
+                        domain = com.kept.civic.data.OutletDirectory.hostOf(url),
+                    )
+                }
+            }
+        } catch (err: Exception) {
+            val raw = err.localizedMessage.orEmpty()
+            showMessage(
+                when {
+                    raw.contains("permission", ignoreCase = true) || raw.contains("unauthorized", ignoreCase = true) ->
+                        "Document upload was refused. Add a link to the document instead."
+                    else -> "Couldn't upload the document. Check your connection, or add a link to it instead."
+                },
+            )
+            null
+        } finally {
+            _uiState.update { it.copy(uploadingDocument = false) }
         }
     }
 
-    fun deletePoliticianRecord(recordId: String) {
-        viewModelScope.launch {
-            try {
-                repo.deletePoliticianRecord(recordId)
-                showMessage("Removed profile record")
-            } catch (err: Exception) {
-                showMessage(err.localizedMessage ?: "Could not remove profile record.")
-            }
+    suspend fun addNewsEvidence(
+        activity: Activity,
+        postId: String,
+        type: NewsEvidenceType,
+        sourceUrl: String,
+        sourceTitle: String,
+        sourceDomain: String,
+        note: String,
+    ): Boolean {
+        val activeUser = ensureSignedIn(activity) ?: return false
+        return try {
+            newsRepo.addEvidence(activeUser, postId, type, sourceUrl, sourceTitle, sourceDomain, note)
+            showMessage("Added. A moderator will review it, and it counts toward your Kept Points if accepted.")
+            true
+        } catch (err: Exception) {
+            showMessage(err.localizedMessage ?: "Could not add your evidence.")
+            false
+        }
+    }
+
+    /** Starts a Community discussion. Returns its ID, or null if it failed. */
+    suspend fun startThread(
+        activity: Activity,
+        kind: CommunityKind,
+        title: String,
+        body: String,
+        promiseId: String,
+        sourceUrl: String,
+        sourceTitle: String,
+        sourceDomain: String,
+    ): String? {
+        val activeUser = ensureSignedIn(activity) ?: return null
+        return try {
+            val id = newsRepo.createThread(activeUser, kind, title, body, promiseId, sourceUrl, sourceTitle, sourceDomain)
+            showMessage("Posted to Kept Community.")
+            id
+        } catch (err: Exception) {
+            showMessage(err.localizedMessage ?: "Could not post it.")
+            null
+        }
+    }
+
+    suspend fun replyToThread(
+        activity: Activity,
+        threadId: String,
+        body: String,
+        sourceUrl: String,
+        sourceTitle: String,
+        sourceDomain: String,
+    ): Boolean {
+        val activeUser = ensureSignedIn(activity) ?: return false
+        return try {
+            newsRepo.createReply(activeUser, threadId, body, sourceUrl, sourceTitle, sourceDomain)
+            true
+        } catch (err: Exception) {
+            showMessage(err.localizedMessage ?: "Could not post your reply.")
+            false
         }
     }
 }

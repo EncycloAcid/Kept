@@ -22,12 +22,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowForward
-import androidx.compose.material.icons.automirrored.rounded.OpenInNew
-import androidx.compose.material.icons.outlined.AccountBalance
-import androidx.compose.material.icons.outlined.Description
-import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -35,6 +29,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -45,8 +40,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -240,16 +236,20 @@ fun PoliticalRelationshipMap(
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 extra.forEach { edge ->
                     val selected = edge.id == selectedEdgeId
+                    var tick by remember(edge.id) { mutableIntStateOf(0) }
                     Row(
                         modifier = Modifier
                             .clip(CircleShape)
                             .background(if (selected) KeptColors.InkPrimary else KeptColors.SurfaceElevated)
-                            .clickable { selectedEdgeId = edge.id }
+                            .clickable {
+                                tick += 1
+                                selectedEdgeId = edge.id
+                            }
                             .padding(horizontal = 12.dp, vertical = 7.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        Icon(edge.nodeIcon(), contentDescription = null, tint = edge.targetKind.nodeColor(), modifier = Modifier.size(14.dp))
+                        KeptAnimatedIcon(edge.nodeIcon(), edge.targetKind.nodeColor(), Modifier.size(14.dp), trigger = tick)
                         Text(
                             edge.targetName,
                             style = MaterialTheme.typography.labelMedium,
@@ -283,12 +283,16 @@ private fun WebNode(
     onClick: () -> Unit,
 ) {
     val tint = edge.targetKind.nodeColor()
+    var tick by remember(edge.id) { mutableIntStateOf(0) }
     Surface(
         modifier = modifier
             .width(width)
             .height(NodeHeight)
             .clip(RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick),
+            .clickable {
+                tick += 1
+                onClick()
+            },
         shape = RoundedCornerShape(14.dp),
         // Opaque, so lines behind never show through the name.
         color = if (selected) lerp(KeptColors.SurfaceElevated, tint, 0.16f) else KeptColors.SurfaceElevated,
@@ -301,12 +305,7 @@ private fun WebNode(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Icon(
-                imageVector = edge.nodeIcon(),
-                contentDescription = null,
-                tint = tint,
-                modifier = Modifier.size(16.dp),
-            )
+            KeptAnimatedIcon(edge.nodeIcon(), tint, Modifier.size(16.dp), trigger = tick)
             Text(
                 text = edge.targetName,
                 fontSize = 11.sp,
@@ -392,20 +391,20 @@ private fun ConnectionCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    Icon(
-                        Icons.AutoMirrored.Rounded.OpenInNew,
-                        contentDescription = "Open cited source",
+                    LucideExternalLinkIcon(
                         tint = KeptColors.InkMuted,
-                        modifier = Modifier.size(14.dp),
+                        modifier = Modifier
+                            .size(14.dp)
+                            .semantics { contentDescription = "Open cited source" },
                     )
                 }
             }
             Spacer(Modifier.width(KeptSpace.s))
             when {
                 edge.targetKind != GraphNodeKind.PROMISE ->
-                    TextAction("See their connections", onClick = { onExploreActor(edge.targetName) }, icon = Icons.AutoMirrored.Rounded.ArrowForward)
+                    TextAction("See their connections", onClick = { onExploreActor(edge.targetName) }, icon = KeptIcon.ARROW_RIGHT)
                 edge.linkedPromiseId != null ->
-                    TextAction("Open story", onClick = { onOpenPromise(edge.linkedPromiseId) }, icon = Icons.AutoMirrored.Rounded.ArrowForward)
+                    TextAction("Open story", onClick = { onOpenPromise(edge.linkedPromiseId) }, icon = KeptIcon.ARROW_RIGHT)
             }
         }
     }
@@ -429,9 +428,9 @@ private fun GraphNodeKind.nodeColor(): Color = when (this) {
 }
 
 /** Icon by the role they actually play (a funder gets money, oversight gets an eye), else by kind. */
-private fun RelationshipEdge.nodeIcon(): ImageVector = when {
-    targetKind == GraphNodeKind.PROMISE -> Icons.Outlined.Description
+private fun RelationshipEdge.nodeIcon(): KeptIcon = when {
+    targetKind == GraphNodeKind.PROMISE -> KeptIcon.FILE_TEXT
     actorRole != null -> actorRole.icon()
-    targetKind == GraphNodeKind.POLITICIAN -> Icons.Outlined.AccountBalance
-    else -> Icons.Outlined.Groups
+    targetKind == GraphNodeKind.POLITICIAN -> KeptIcon.LANDMARK
+    else -> KeptIcon.USERS
 }

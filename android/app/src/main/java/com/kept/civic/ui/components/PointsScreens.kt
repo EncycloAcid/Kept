@@ -17,9 +17,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -39,6 +36,7 @@ import com.kept.civic.model.ContributionReview
 import com.kept.civic.model.Reputation
 import com.kept.civic.model.ReputationScores
 import com.kept.civic.model.ResearchDepth
+import com.kept.civic.model.NewsPost
 import com.kept.civic.model.ReviewItem
 import com.kept.civic.model.ReviewOutcome
 import com.kept.civic.model.ReviewedCollection
@@ -138,7 +136,7 @@ fun PointsTableCard() {
             modifier = Modifier.padding(KeptSpace.l),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Icon(Icons.Outlined.Info, contentDescription = null, tint = KeptColors.InkMuted, modifier = Modifier.size(16.dp).padding(top = 1.dp))
+            LucideInfoIcon(tint = KeptColors.InkMuted, playOnAppear = true, modifier = Modifier.padding(top = 1.dp).size(16.dp))
             MetaText(POINTS_RULE, maxLines = 4)
         }
     }
@@ -267,8 +265,11 @@ fun ReviewQueueScreen(
     onReview: (ReviewItem) -> Unit,
     onOpenSource: (String) -> Unit,
     onBack: () -> Unit,
+    reports: List<NewsPost> = emptyList(),
+    onOpenReport: (String) -> Unit = {},
+    initialTab: Int = 0,
 ) {
-    var tab by remember { mutableStateOf(0) }
+    var tab by remember(initialTab) { mutableStateOf(initialTab) }
     FullScreenPage(onBack = onBack) {
         LazyColumn(Modifier.fillMaxSize()) {
             item {
@@ -285,15 +286,33 @@ fun ReviewQueueScreen(
             }
             item {
                 PillTabs(
-                    labels = listOf("To review ${pending.size}", "Decided ${decided.size}"),
+                    labels = listOf("To review ${pending.size}", "Reports ${reports.size}", "Decided ${decided.size}"),
                     selectedIndex = tab,
                     onSelect = { tab = it },
                     modifier = Modifier.padding(top = KeptSpace.l, bottom = KeptSpace.s),
                 )
             }
-            val rows: List<Pair<ReviewItem, ContributionReview?>> =
-                if (tab == 0) pending.map { it to null } else decided
-            if (rows.isEmpty()) {
+            if (tab == 1) {
+                item {
+                    MetaText(
+                        "Newsroom reports waiting for a decision. You can't review one you wrote or co-wrote.",
+                        maxLines = 2,
+                        modifier = Modifier.padding(horizontal = KeptSpace.screen, vertical = KeptSpace.s),
+                    )
+                }
+                if (reports.isEmpty()) {
+                    item { EmptyNote("No reports waiting.", modifier = Modifier.padding(horizontal = KeptSpace.screen, vertical = KeptSpace.m)) }
+                }
+                items(reports, key = { "news:${it.id}" }) { post ->
+                    NewsCard(post, onClick = { onOpenReport(post.id) }, modifier = Modifier.padding(horizontal = KeptSpace.screen, vertical = 6.dp))
+                }
+            }
+            val rows: List<Pair<ReviewItem, ContributionReview?>> = when (tab) {
+                0 -> pending.map { it to null }
+                1 -> emptyList()
+                else -> decided
+            }
+            if (rows.isEmpty() && tab != 1) {
                 item {
                     EmptyNote(
                         if (tab == 0) "Nothing waiting. New contributions show up here." else "No decisions yet.",
@@ -324,8 +343,11 @@ fun ReviewSheet(
     existing: ContributionReview?,
     onSubmit: suspend (ReviewOutcome, AccuracyFinding, ResearchDepth, Boolean, String) -> Boolean,
     onDismiss: () -> Unit,
+    /** Removes the item from view for everyone, with the reason above. Null hides the option. */
+    onRemove: ((reason: String) -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
+    var confirmRemove by remember(item.reviewId) { mutableStateOf(false) }
     val outcomes = ReviewOutcome.entries.filter {
         it != ReviewOutcome.COMPLETION_EVIDENCE || item.collection == ReviewedCollection.VERIFICATIONS
     }
@@ -404,5 +426,32 @@ fun ReviewSheet(
             },
         )
         MetaText(POINTS_RULE, maxLines = 3)
+        if (onRemove != null) {
+            Hairline()
+            TextAction(
+                text = "Remove from view",
+                icon = KeptIcon.TRASH,
+                color = KeptColors.ErrorRed,
+                onClick = {
+                    error = if (reason.trim().length < 10) "To remove it, write a reason of at least 10 characters." else null
+                    if (error == null) confirmRemove = true
+                },
+            )
+            MetaText("For spam, abuse or posts that break the rules. Your reason is public.", maxLines = 3)
+        }
+    }
+    if (confirmRemove && onRemove != null) {
+        ConfirmDialog(
+            title = "Remove this for everyone?",
+            text = "It leaves the story. The Kept Archive keeps a marker with the date and your reason, " +
+                "but not what it said. This can't be undone.",
+            confirmLabel = "Remove",
+            onConfirm = {
+                confirmRemove = false
+                onRemove(reason.trim())
+                onDismiss()
+            },
+            onDismiss = { confirmRemove = false },
+        )
     }
 }

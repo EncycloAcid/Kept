@@ -24,11 +24,7 @@ import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.PersonOutline
-import androidx.compose.material.icons.outlined.Tune
-import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -42,9 +38,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.kept.civic.model.CivicPromise
 import com.kept.civic.model.PromiseStatus
@@ -78,6 +75,11 @@ fun FeedScreen(
     onNewPromise: () -> Unit,
     onExplore: () -> Unit,
     onFeedHome: () -> Unit,
+    onArchive: () -> Unit = {},
+    onNewsroom: () -> Unit = {},
+    newsDot: Boolean = false,
+    /** The bar's "+" button. Without it, "+" posts a promise. */
+    onCreate: (() -> Unit)? = null,
     snackbarHost: @Composable () -> Unit = {},
 ) {
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -146,8 +148,11 @@ fun FeedScreen(
 
         FeedBottomBar(
             onFeedHome = onFeedHome,
-            onNewPromise = onNewPromise,
+            onNewPromise = onCreate ?: onNewPromise,
             onExplore = onExplore,
+            onNewsroom = onNewsroom,
+            newsDot = newsDot,
+            onArchive = onArchive,
             modifier = Modifier.align(Alignment.BottomCenter),
         )
     }
@@ -187,7 +192,7 @@ private fun FeedTopBar(
         }
         Spacer(Modifier.weight(1f))
         CircleIconButton(
-            icon = Icons.Outlined.Tune,
+            icon = KeptIcon.SLIDERS,
             contentDescription = "Filter",
             onClick = onOpenFilter,
             showDot = filterLabel != null,
@@ -195,13 +200,17 @@ private fun FeedTopBar(
         if (userName != null) {
             Box(
                 modifier = Modifier
+                    .size(44.dp)
                     .clip(CircleShape)
-                    .clickable(onClick = onOpenAccount),
+                    .background(KeptColors.GlassDark)
+                    .clickable(onClick = onOpenAccount)
+                    .semantics { contentDescription = "Your account" },
+                contentAlignment = Alignment.Center,
             ) {
-                Avatar(name = userName, size = 44.dp, container = KeptColors.GlassDark)
+                Avatar(name = userName, size = 30.dp, container = KeptColors.SurfaceElevated)
             }
         } else {
-            CircleIconButton(icon = Icons.Outlined.PersonOutline, contentDescription = "Sign in", onClick = onOpenAccount)
+            CircleIconButton(icon = KeptIcon.USER, contentDescription = "Sign in", onClick = onOpenAccount)
         }
     }
 }
@@ -211,9 +220,15 @@ private fun FeedBottomBar(
     onFeedHome: () -> Unit,
     onNewPromise: () -> Unit,
     onExplore: () -> Unit,
+    onNewsroom: () -> Unit,
+    newsDot: Boolean,
+    onArchive: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var globeTick by remember { mutableStateOf(0) }
+    var newsTick by remember { mutableStateOf(0) }
+    var archiveTick by remember { mutableStateOf(0) }
+    var plusTick by remember { mutableStateOf(0) }
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -224,21 +239,10 @@ private fun FeedBottomBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(BottomBarHeight)
-                .padding(horizontal = 28.dp),
+                .padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            BottomItem(icon = Icons.Rounded.Home, label = "Feed", active = true, onClick = onFeedHome)
-            Box(
-                modifier = Modifier
-                    .size(width = 56.dp, height = 40.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(KeptColors.InkPrimary)
-                    .clickable(onClick = onNewPromise),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(Icons.Rounded.Add, contentDescription = "Post a promise", tint = KeptColors.Canvas, modifier = Modifier.size(24.dp))
-            }
+            BottomItem(icon = KeptIcon.HOUSE, label = "Feed", active = true, onClick = onFeedHome, modifier = Modifier.weight(1f))
             BottomCustomItem(
                 label = "Explore",
                 active = false,
@@ -246,6 +250,7 @@ private fun FeedBottomBar(
                     globeTick += 1
                     onExplore()
                 },
+                modifier = Modifier.weight(1f),
             ) { tint ->
                 LucideGlobeIcon(
                     tint = tint,
@@ -253,14 +258,83 @@ private fun FeedBottomBar(
                     modifier = Modifier.size(24.dp),
                 )
             }
+            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                Box(
+                    modifier = Modifier
+                        .size(width = 56.dp, height = 40.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(KeptColors.InkPrimary)
+                        .clickable {
+                            plusTick += 1
+                            onNewPromise()
+                        }
+                        .semantics { contentDescription = "Add to Kept" },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    LucidePlusIcon(tint = KeptColors.Canvas, trigger = plusTick, modifier = Modifier.size(24.dp))
+                }
+            }
+            BottomCustomItem(
+                label = "News",
+                active = false,
+                onClick = {
+                    newsTick += 1
+                    onNewsroom()
+                },
+                modifier = Modifier.weight(1f),
+            ) { tint ->
+                Box {
+                    LucideNewspaperIcon(tint = tint, trigger = newsTick, modifier = Modifier.size(24.dp))
+                    if (newsDot) {
+                        Box(
+                            Modifier
+                                .align(Alignment.TopEnd)
+                                .size(8.dp)
+                                .clip(CircleShape)
+                                .background(KeptColors.Accent),
+                        )
+                    }
+                }
+            }
+            BottomCustomItem(
+                label = "Archive",
+                active = false,
+                onClick = {
+                    archiveTick += 1
+                    onArchive()
+                },
+                modifier = Modifier.weight(1f),
+            ) { tint ->
+                LucideArchiveIcon(
+                    tint = tint,
+                    trigger = archiveTick,
+                    modifier = Modifier.size(24.dp),
+                )
+            }
         }
     }
 }
 
+/** A bottom-bar tab whose icon plays when tapped. */
 @Composable
-private fun BottomItem(icon: ImageVector, label: String, active: Boolean, onClick: () -> Unit) {
-    BottomCustomItem(label = label, active = active, onClick = onClick) { tint ->
-        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(24.dp))
+private fun BottomItem(
+    icon: KeptIcon,
+    label: String,
+    active: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var tick by remember { mutableStateOf(0) }
+    BottomCustomItem(
+        label = label,
+        active = active,
+        onClick = {
+            tick += 1
+            onClick()
+        },
+        modifier = modifier,
+    ) { tint ->
+        KeptAnimatedIcon(icon, tint, Modifier.size(24.dp), trigger = tick)
     }
 }
 
@@ -269,11 +343,11 @@ private fun BottomCustomItem(
     label: String,
     active: Boolean,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
     iconContent: @Composable (Color) -> Unit,
 ) {
     Column(
-        modifier = Modifier
-            .width(64.dp)
+        modifier = modifier
             .clip(RoundedCornerShape(12.dp))
             .clickable(onClick = onClick)
             .padding(vertical = 4.dp),
@@ -282,7 +356,7 @@ private fun BottomCustomItem(
     ) {
         val tint = if (active) KeptColors.InkPrimary else KeptColors.InkSecondary
         iconContent(tint)
-        Text(label, style = MaterialTheme.typography.labelSmall, color = tint)
+        Text(label, style = MaterialTheme.typography.labelSmall, color = tint, maxLines = 1)
     }
 }
 
@@ -320,7 +394,7 @@ private fun EmptyFeed(savedView: Boolean, filtered: Boolean, onClearFilter: () -
         if (filtered) {
             SecondaryButton(text = "Clear filter", onClick = onClearFilter)
         } else {
-            PrimaryButton(text = "Post a promise", onClick = onNewPromise, icon = Icons.Rounded.Add)
+            PrimaryButton(text = "Post a promise", onClick = onNewPromise, icon = KeptIcon.PLUS)
         }
     }
 }

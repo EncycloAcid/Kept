@@ -34,7 +34,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.BottomSheetScaffold
@@ -388,7 +387,7 @@ private fun SearchResults(query: String, hits: List<GeoRegionNode>, onPick: (Geo
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(KeptSpace.m),
             ) {
-                Icon(Icons.Outlined.LocationOn, contentDescription = null, tint = KeptColors.InkSecondary, modifier = Modifier.size(20.dp))
+                LucideMapPinIcon(tint = KeptColors.InkSecondary, playOnAppear = true, modifier = Modifier.size(20.dp))
                 Column(Modifier.weight(1f)) {
                     Text(district ?: node.city, style = MaterialTheme.typography.bodyMedium, color = KeptColors.InkPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     MetaText(if (district != null) "${node.city}, ${node.state}" else "${node.state} · ${node.country}")

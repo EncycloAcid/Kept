@@ -23,11 +23,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.outlined.Gavel
-import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.RecordVoiceOver
-import androidx.compose.material.icons.automirrored.outlined.Reply
-import androidx.compose.material.icons.outlined.WorkHistory
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -499,15 +494,15 @@ private fun PoliticianRecordCard(
     onDelete: () -> Unit,
 ) {
     val icon = when (record.entryType) {
-        PoliticianRecordType.VOTE_RECORD -> Icons.Outlined.Gavel
-        PoliticianRecordType.PUBLIC_STATEMENT -> Icons.Outlined.RecordVoiceOver
-        PoliticianRecordType.RESPONSE -> Icons.AutoMirrored.Outlined.Reply
-        PoliticianRecordType.OFFICE_HISTORY -> Icons.Outlined.WorkHistory
-        PoliticianRecordType.POSITION -> Icons.Outlined.Info
+        PoliticianRecordType.VOTE_RECORD -> KeptIcon.GAVEL
+        PoliticianRecordType.PUBLIC_STATEMENT -> KeptIcon.MEGAPHONE
+        PoliticianRecordType.RESPONSE -> KeptIcon.REPLY
+        PoliticianRecordType.OFFICE_HISTORY -> KeptIcon.BRIEFCASE
+        PoliticianRecordType.POSITION -> KeptIcon.INFO
     }
     KeptCard(onClick = onOpen) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Icon(icon, contentDescription = null, tint = KeptColors.InkSecondary, modifier = Modifier.size(16.dp))
+            KeptAnimatedIcon(icon, KeptColors.InkSecondary, Modifier.size(16.dp), playOnAppear = true)
             MetaText(record.metaLabel, modifier = Modifier.weight(1f))
             if (canDelete) DeleteIconButton("Remove record", onDelete)
         }
