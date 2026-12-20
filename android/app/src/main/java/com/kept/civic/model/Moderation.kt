@@ -58,6 +58,7 @@ enum class ReviewedCollection(val value: String, val label: String) {
     STORY_EVENTS("story_events", "Timeline step"),
     STORY_RECORDS("story_records", "Record"),
     INVESTIGATIONS("investigations", "Community research"),
+    NEWSROOM_EVIDENCE("newsroom_evidence", "Evidence on a report"),
     ;
 
     companion object {

@@ -76,6 +76,10 @@ fun FeedScreen(
     onExplore: () -> Unit,
     onFeedHome: () -> Unit,
     onArchive: () -> Unit = {},
+    onNewsroom: () -> Unit = {},
+    newsDot: Boolean = false,
+    /** The bar's "+" button. Without it, "+" posts a promise. */
+    onCreate: (() -> Unit)? = null,
     snackbarHost: @Composable () -> Unit = {},
 ) {
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -127,8 +131,10 @@ fun FeedScreen(
 
         FeedTopBar(
             filterLabel = filterLabel,
+            userName = userName,
             onOpenFilter = onOpenFilter,
             onClearFilter = onClearFilter,
+            onOpenAccount = onOpenAccount,
             modifier = Modifier.align(Alignment.TopCenter),
         )
 
@@ -141,12 +147,12 @@ fun FeedScreen(
         }
 
         FeedBottomBar(
-            userName = userName,
             onFeedHome = onFeedHome,
-            onNewPromise = onNewPromise,
+            onNewPromise = onCreate ?: onNewPromise,
             onExplore = onExplore,
+            onNewsroom = onNewsroom,
+            newsDot = newsDot,
             onArchive = onArchive,
-            onOpenAccount = onOpenAccount,
             modifier = Modifier.align(Alignment.BottomCenter),
         )
     }
@@ -155,8 +161,10 @@ fun FeedScreen(
 @Composable
 private fun FeedTopBar(
     filterLabel: String?,
+    userName: String?,
     onOpenFilter: () -> Unit,
     onClearFilter: () -> Unit,
+    onOpenAccount: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Row(
@@ -189,20 +197,36 @@ private fun FeedTopBar(
             onClick = onOpenFilter,
             showDot = filterLabel != null,
         )
+        if (userName != null) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(KeptColors.GlassDark)
+                    .clickable(onClick = onOpenAccount)
+                    .semantics { contentDescription = "Your account" },
+                contentAlignment = Alignment.Center,
+            ) {
+                Avatar(name = userName, size = 30.dp, container = KeptColors.SurfaceElevated)
+            }
+        } else {
+            CircleIconButton(icon = KeptIcon.USER, contentDescription = "Sign in", onClick = onOpenAccount)
+        }
     }
 }
 
 @Composable
 private fun FeedBottomBar(
-    userName: String?,
     onFeedHome: () -> Unit,
     onNewPromise: () -> Unit,
     onExplore: () -> Unit,
+    onNewsroom: () -> Unit,
+    newsDot: Boolean,
     onArchive: () -> Unit,
-    onOpenAccount: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var globeTick by remember { mutableStateOf(0) }
+    var newsTick by remember { mutableStateOf(0) }
     var archiveTick by remember { mutableStateOf(0) }
     var plusTick by remember { mutableStateOf(0) }
     Box(
@@ -244,10 +268,32 @@ private fun FeedBottomBar(
                             plusTick += 1
                             onNewPromise()
                         }
-                        .semantics { contentDescription = "Post a promise" },
+                        .semantics { contentDescription = "Add to Kept" },
                     contentAlignment = Alignment.Center,
                 ) {
                     LucidePlusIcon(tint = KeptColors.Canvas, trigger = plusTick, modifier = Modifier.size(24.dp))
+                }
+            }
+            BottomCustomItem(
+                label = "News",
+                active = false,
+                onClick = {
+                    newsTick += 1
+                    onNewsroom()
+                },
+                modifier = Modifier.weight(1f),
+            ) { tint ->
+                Box {
+                    LucideNewspaperIcon(tint = tint, trigger = newsTick, modifier = Modifier.size(24.dp))
+                    if (newsDot) {
+                        Box(
+                            Modifier
+                                .align(Alignment.TopEnd)
+                                .size(8.dp)
+                                .clip(CircleShape)
+                                .background(KeptColors.Accent),
+                        )
+                    }
                 }
             }
             BottomCustomItem(
@@ -264,18 +310,6 @@ private fun FeedBottomBar(
                     trigger = archiveTick,
                     modifier = Modifier.size(24.dp),
                 )
-            }
-            if (userName != null) {
-                BottomCustomItem(
-                    label = "You",
-                    active = false,
-                    onClick = onOpenAccount,
-                    modifier = Modifier.weight(1f),
-                ) {
-                    Avatar(name = userName, size = 24.dp, container = KeptColors.SurfaceElevated)
-                }
-            } else {
-                BottomItem(icon = KeptIcon.USER, label = "Sign in", active = false, onClick = onOpenAccount, modifier = Modifier.weight(1f))
             }
         }
     }

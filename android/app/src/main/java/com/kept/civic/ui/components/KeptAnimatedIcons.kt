@@ -1662,10 +1662,68 @@ private val ImageOffSlash by lazy { svgPath("M2 2l20 20") }
 // ---------------------------------------------------------------------------------------------
 
 /** Every animated icon in Kept. Components take one of these the way they would an ImageVector. */
+/** lucide-newspaper: 1.8s the picture box draws in, then the lines of the story write themselves. */
+@Composable
+fun LucideNewspaperIcon(
+    tint: Color,
+    modifier: Modifier = Modifier.size(22.dp),
+    loop: Boolean = false,
+    trigger: Int = 0,
+    playOnAppear: Boolean = false,
+) {
+    val p = rememberIconPhase(1800, loop = loop, trigger = trigger, playOnAppear = playOnAppear)
+    Canvas(modifier = modifier) {
+        onGrid {
+            strokePath(NewspaperBody, tint)
+            drawPathProgress(NewspaperPicture, if (p >= 1f) 1f else easeOut(seg(p, 0.05f, 0.4f)), tint, GridStroke)
+            listOf(14f to 8f, 18f to 5f).forEachIndexed { i, (y, length) ->
+                val grow = if (p >= 1f) 1f else easeOut(seg(p, 0.4f + i * 0.2f, 0.7f + i * 0.2f))
+                if (grow > 0.01f) gridLine(tint, 10f, y, 10f + length * grow, y)
+            }
+        }
+    }
+}
+
+private val NewspaperBody by lazy {
+    svgPath("M4 22h16a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v16a2 2 0 0 1-2 2Zm0 0a2 2 0 0 1-2-2v-9c0-1.1.9-2 2-2h2")
+}
+private val NewspaperPicture by lazy { svgPath("M10 6h8v4h-8V6Z") }
+
+/** lucide-messages-square: 1.6s one bubble pops, then the answer slides in beside it. */
+@Composable
+fun LucideMessagesIcon(
+    tint: Color,
+    modifier: Modifier = Modifier.size(22.dp),
+    loop: Boolean = false,
+    trigger: Int = 0,
+    playOnAppear: Boolean = false,
+) {
+    val p = rememberIconPhase(1600, loop = loop, trigger = trigger, playOnAppear = playOnAppear)
+    Canvas(modifier = modifier) {
+        val pop = 1f + 0.14f * swing(p, 0f, 0.35f)
+        val answer = if (p >= 1f) 1f else easeOut(seg(p, 0.3f, 0.7f))
+        onGrid {
+            // Inside onGrid, units are the 24-unit icon grid.
+            withTransform({ scale(scaleX = pop, scaleY = pop, pivot = Offset(8f, 8f)) }) {
+                strokePath(MessageFirst, tint)
+            }
+            if (answer > 0.01f) {
+                withTransform({ translate(left = (1f - answer) * 3f, top = (1f - answer) * 2f) }) {
+                    drawPathProgress(MessageSecond, answer, tint, GridStroke)
+                }
+            }
+        }
+    }
+}
+
+private val MessageFirst by lazy { svgPath("M14 9a2 2 0 0 1-2 2H6l-4 4V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2z") }
+private val MessageSecond by lazy { svgPath("M18 9h2a2 2 0 0 1 2 2v11l-4-4h-6a2 2 0 0 1-2-2v-1") }
+
 enum class KeptIcon {
     ARCHIVE, ARROW_RIGHT, BANKNOTE, BOOK_OPEN, BOOKMARK, BRIEFCASE, CHECK, CIRCLE_PLAY, DICE, ELLIPSIS,
     EXTERNAL_LINK, EYE, FILE_TEXT, FLAG, GAVEL, GLOBE, HARD_HAT, HISTORY, HOUSE, IMAGE, IMAGE_OFF, INFO,
-    LANDMARK, LINK, LIST_CHECKS, LOG_OUT, MAP_PIN, MEGAPHONE, NETWORK, PENCIL, PLUS, REPLY, SCALE, SEARCH,
+    LANDMARK, LINK, LIST_CHECKS, LOG_OUT, MAP_PIN, MEGAPHONE, MESSAGES, NETWORK, NEWSPAPER, PENCIL, PLUS, REPLY,
+    SCALE, SEARCH,
     SHARE, SHIELD_CHECK, SLIDERS, SPARKLES, TRASH, USER, USERS,
 }
 
@@ -1711,7 +1769,9 @@ fun KeptAnimatedIcon(
         KeptIcon.LOG_OUT -> LucideLogOutIcon(tint = tint, modifier = modifier, loop = loop, trigger = trigger, playOnAppear = playOnAppear)
         KeptIcon.MAP_PIN -> LucideMapPinIcon(tint = tint, modifier = modifier, loop = loop, trigger = trigger, playOnAppear = playOnAppear)
         KeptIcon.MEGAPHONE -> LucideMegaphoneIcon(tint = tint, modifier = modifier, loop = loop, trigger = trigger, playOnAppear = playOnAppear)
+        KeptIcon.MESSAGES -> LucideMessagesIcon(tint = tint, modifier = modifier, loop = loop, trigger = trigger, playOnAppear = playOnAppear)
         KeptIcon.NETWORK -> LucideNetworkIcon(tint = tint, modifier = modifier, loop = loop, trigger = trigger, playOnAppear = playOnAppear)
+        KeptIcon.NEWSPAPER -> LucideNewspaperIcon(tint = tint, modifier = modifier, loop = loop, trigger = trigger, playOnAppear = playOnAppear)
         KeptIcon.PENCIL -> LucidePencilIcon(tint = tint, modifier = modifier, loop = loop, trigger = trigger, playOnAppear = playOnAppear)
         KeptIcon.PLUS -> LucidePlusIcon(tint = tint, modifier = modifier, loop = loop, trigger = trigger, playOnAppear = playOnAppear)
         KeptIcon.REPLY -> LucideReplyIcon(tint = tint, modifier = modifier, loop = loop, trigger = trigger, playOnAppear = playOnAppear)

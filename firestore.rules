@@ -38,12 +38,32 @@ rules_version = '2';
 //   in the app and has no part in these ratings.
 // - Collection moderators/{uid}: any fields. Created only in the Firebase console; no app can write it.
 // - Collection reviews/{reviewId} (ID: {itemCollection}_{itemId}): a moderator's decision on one contribution.
-//   itemCollection (verifications|story_actors|story_events|story_records|investigations), itemId, promiseId,
+//   itemCollection (verifications|story_actors|story_events|story_records|investigations|newsroom_evidence), itemId,
+//   promiseId (the promise, or for newsroom_evidence the report),
 //   contributorId, moderatorId, outcome (accepted_source|supporting_evidence|completion_evidence|correction|
 //   missing_context|duplicate|not_accepted), points (fixed by outcome: 10|15|25|15|10|0|0), accuracy
 //   (accurate|minor_issues|inaccurate), depth (thorough|adequate|thin), integrityConcern, reason,
 //   contributedAt, revision, history (append-only), isPublic, createdAt, updatedAt
 //   Kept Points and reputation are worked out from these documents; there is no points field anyone can write.
+// - Collection newsroom_posts/{postId}: a Kept Newsroom report.
+//   ownerId, authorName (public name only, never an email), coAuthorIds, coAuthorNames ({uid: name}),
+//   inviteIds, inviteNames ({uid: name}), kind (news|investigation|update|opinion|fact_check),
+//   section (politics|government|local), headline, body, claim, claimBy, rating (fact checks only:
+//   accurate|missing_context|misleading|false|unproven), sourceKinds (link|document|video), sourceUrls, sourceTitles
+//   (up to 10 sources as three lists of the same length; at least one to submit), relatedPromiseIds, relatedPostIds,
+//   fromThreadId, breaking (news only), status
+//   (draft|in_review|returned|published|declined), isPublic (true only when published), createdAt, updatedAt,
+//   publishedAt, reviewedBy, reviewNote, reviewedAt, revisionCount, previousVersions (append-only),
+//   corrections (append-only {at, by, byName, text}), history (append-only {at, by, action, note})
+//   No party or political perspective is stored.
+// - Collection newsroom_evidence/{evidenceId}: what others add to a published report.
+//   postId, ownerId, authorName, contributionType (supporting|correction|missing_context), sourceUrl, sourceTitle,
+//   sourceDomain, note, isPublic, createdAt
+// - Collection community_threads/{threadId}: Kept Community discussions.
+//   ownerId, authorName, kind (discussion|question|observation|submission), title, body, promiseId ('' or a public
+//   promise), sourceUrl, sourceTitle, sourceDomain (all '' or a valid source), isPublic, createdAt
+// - Collection community_replies/{replyId}:
+//   threadId, ownerId, authorName, body, sourceUrl, sourceTitle, sourceDomain (all '' or a valid source), isPublic, createdAt
 //
 // Access Matrix:
 // - promises, verifications, story_actors, story_events, story_records, investigations, politician_records:
@@ -78,6 +98,16 @@ rules_version = '2';
 //           can't be marked inaccurate, completion evidence only for status checks, written reason required
 //   update: moderators only (not the contributor), item fields locked, revision + 1, history append-only
 //   delete: never
+// - newsroom_posts:
+//   get, list: published reports are public; drafts and reports in review only for their authors, invited
+//              co-authors and moderators (moderators list only what's in review)
+//   create: a draft by its owner, with no co-authors yet (people are invited, and accept themselves)
+//   update: authors edit drafts and submit them (sources required); moderators publish, return or decline what's
+//           in review with a written reason, never their own; authors revise published reports, keeping the
+//           replaced text; authors and moderators add corrections, which can't be changed or removed; removal as above
+//   delete: only drafts that were never published
+// - newsroom_evidence, community_threads, community_replies: public; create by the signed-in author; removal only
+// - source_ratings also cover the sources of published Newsroom reports (promiseId holds the report's ID)
 
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -445,7 +475,9 @@ service cloud.firestore {
           'isPublic', 'createdAt', 'updatedAt'
         ])
         && data.itemCollection is string
-        && data.itemCollection in ['verifications', 'story_actors', 'story_events', 'story_records', 'investigations']
+        && data.itemCollection in [
+          'verifications', 'story_actors', 'story_events', 'story_records', 'investigations', 'newsroom_evidence'
+        ]
         && data.itemId is string && data.itemId.matches("^[a-zA-Z0-9_-]{1,128}$")
         && data.promiseId is string && data.promiseId.matches("^[a-zA-Z0-9_-]{1,128}$")
         && data.contributorId is string && data.contributorId.size() >= 1 && data.contributorId.size() <= 128
@@ -497,6 +529,232 @@ service cloud.firestore {
         && sourceMatchesDomain(data.sourceUrl, data.sourceDomain)
         && data.isPublic is bool
         && isValidIsoTimestamp(data.createdAt);
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Kept Newsroom and Community
+    // ---------------------------------------------------------------------------------------------
+
+    // Firestore stops evaluating a rule after 1,000 steps, so lists are checked whole, joined into one string,
+    // rather than item by item.
+
+    function isDocId(id) {
+      return id is string && id.matches('^[a-zA-Z0-9_-]{1,128}$');
+    }
+
+    // Up to [max] document IDs.
+    function areDocIds(list, max) {
+      return list is list && list.size() <= max
+        && (list.size() == 0 || list.join(',').matches('^[a-zA-Z0-9_-]{1,128}(,[a-zA-Z0-9_-]{1,128})*$'));
+    }
+
+    // Up to 10 sources, kept as three lists of the same length: what each is, its link, and its title.
+    // Links are web addresses with no spaces; titles are 3 to 140 characters.
+    function areValidNewsSources(kinds, urls, titles) {
+      return urls is list && urls.size() <= 10
+        && kinds is list && kinds.size() == urls.size()
+        && titles is list && titles.size() == urls.size()
+        && (urls.size() == 0 || (
+          kinds.join(',').matches('^(link|document|video)(,(link|document|video))*$')
+          && urls.join(' ').matches('^https?://[a-zA-Z0-9.-]+[.][a-zA-Z]{2,}(:[0-9]{1,5})?([/?#][^[:space:]]{0,480})?( https?://[a-zA-Z0-9.-]+[.][a-zA-Z]{2,}(:[0-9]{1,5})?([/?#][^[:space:]]{0,480})?)*$')
+          && titles.join('\n').matches('^[^\n]{3,140}(\n[^\n]{3,140})*$')
+        ));
+    }
+
+    // Public names for the people in [ids]: 1 to 80 characters each.
+    function areTeamNames(names, ids) {
+      return names is map && names.keys().toSet() == ids.toSet()
+        && (ids.size() == 0 || names.values().join('\n').matches('^[^\n]{1,80}(\n[^\n]{1,80})*$'));
+    }
+
+    function isValidInvites(d) {
+      return areDocIds(d.inviteIds, 4)
+        && d.inviteIds.toSet().size() == d.inviteIds.size()
+        && !(d.ownerId in d.inviteIds)
+        && areTeamNames(d.inviteNames, d.inviteIds);
+    }
+
+    // Co-authors and invitations: up to 4 people together, each with a public name, never the owner.
+    function isValidTeam(d) {
+      return isValidInvites(d)
+        && areDocIds(d.coAuthorIds, 4)
+        && d.coAuthorIds.size() + d.inviteIds.size() <= 4
+        && d.coAuthorIds.toSet().size() == d.coAuthorIds.size()
+        && d.coAuthorIds.toSet().intersection(d.inviteIds.toSet()).size() == 0
+        && !(d.ownerId in d.coAuthorIds)
+        && areTeamNames(d.coAuthorNames, d.coAuthorIds);
+    }
+
+    // The words and sources a report is made of.
+    function isValidNewsContent(d, postId) {
+      return d.kind in ['news', 'investigation', 'update', 'opinion', 'fact_check']
+        && d.section in ['politics', 'government', 'local']
+        && d.headline is string && d.headline.size() <= 160
+        && d.body is string && d.body.size() <= 10000
+        && d.claim is string && d.claim.size() <= 300
+        && d.claimBy is string && d.claimBy.size() <= 100
+        && d.rating in ['', 'accurate', 'missing_context', 'misleading', 'false', 'unproven']
+        && (d.kind == 'fact_check' || (d.claim == '' && d.claimBy == '' && d.rating == ''))
+        && areValidNewsSources(d.sourceKinds, d.sourceUrls, d.sourceTitles)
+        && areDocIds(d.relatedPromiseIds, 5)
+        && areDocIds(d.relatedPostIds, 5)
+        && !(postId in d.relatedPostIds)
+        && (d.fromThreadId == '' || isDocId(d.fromThreadId))
+        && d.breaking is bool && (d.kind == 'news' || d.breaking == false)
+        && isValidIsoTimestamp(d.updatedAt);
+    }
+
+    // In review or published, a report must be complete, with at least one source.
+    function isNewsReady(d) {
+      return d.headline.size() >= 10
+        && d.body.size() >= (d.kind == 'investigation' ? 300 : 150)
+        && d.sourceUrls.size() >= 1
+        && (d.kind != 'fact_check' || (d.claim.size() >= 10 && d.rating != ''))
+        && (d.kind != 'update' || d.relatedPromiseIds.size() + d.relatedPostIds.size() >= 1);
+    }
+
+    // A new report: a private draft by its owner. Co-authors join later, by accepting an invitation.
+    function isValidNewDraft(d, postId) {
+      return d.keys().size() == 32
+        && d.keys().hasOnly([
+          'ownerId', 'authorName', 'coAuthorIds', 'coAuthorNames', 'inviteIds', 'inviteNames', 'kind', 'section',
+          'headline', 'body', 'claim', 'claimBy', 'rating', 'sourceKinds', 'sourceUrls', 'sourceTitles',
+          'relatedPromiseIds', 'relatedPostIds', 'fromThreadId', 'breaking', 'status', 'isPublic', 'createdAt',
+          'updatedAt', 'publishedAt', 'reviewedBy', 'reviewNote', 'reviewedAt', 'revisionCount', 'previousVersions',
+          'corrections', 'history'
+        ])
+        && d.ownerId == request.auth.uid
+        && d.authorName is string && d.authorName.size() >= 1 && d.authorName.size() <= 80
+        && d.coAuthorIds == []
+        && d.coAuthorNames == {}
+        && isValidInvites(d)
+        && d.status == 'draft'
+        && d.isPublic == false
+        && d.createdAt == d.updatedAt
+        && d.publishedAt == ''
+        && d.reviewedBy == ''
+        && d.reviewNote == ''
+        && d.reviewedAt == ''
+        && d.revisionCount == 1
+        && d.previousVersions == []
+        && d.corrections == []
+        && d.history == []
+        && isValidNewsContent(d, postId);
+    }
+
+    function isValidNewsHistoryEntry(e, action) {
+      return e is map
+        && e.keys().hasAll(['at', 'by', 'action', 'note'])
+        && e.keys().hasOnly(['at', 'by', 'action', 'note'])
+        && isValidIsoTimestamp(e.at)
+        && e.by == request.auth.uid
+        && e.action == action
+        && e.note is string && e.note.size() <= 500;
+    }
+
+    // The editorial history gains exactly one entry, for [action], by whoever is writing.
+    function newsHistoryAdds(action) {
+      return request.resource.data.history.size() == resource.data.history.size() + 1
+        && request.resource.data.history.size() <= 80
+        && (resource.data.history.size() == 0
+          || request.resource.data.history[0:resource.data.history.size()] == resource.data.history)
+        && isValidNewsHistoryEntry(request.resource.data.history[resource.data.history.size()], action);
+    }
+
+    function newsHistoryNote() {
+      return request.resource.data.history[resource.data.history.size()].note;
+    }
+
+    function isValidNewsCorrection(c) {
+      return c is map
+        && c.keys().hasAll(['at', 'by', 'byName', 'text'])
+        && c.keys().hasOnly(['at', 'by', 'byName', 'text'])
+        && isValidIsoTimestamp(c.at)
+        && c.by == request.auth.uid
+        && c.byName is string && c.byName.size() >= 1 && c.byName.size() <= 80
+        && c.text is string && c.text.size() >= 10 && c.text.size() <= 500;
+    }
+
+    // A published report that hasn't been removed: only these get evidence and source ratings.
+    function isPublicNewsPost(postId) {
+      return isDocId(postId)
+        && exists(/databases/$(database)/documents/newsroom_posts/$(postId))
+        && get(/databases/$(database)/documents/newsroom_posts/$(postId)).data.get('isPublic', false) == true
+        && get(/databases/$(database)/documents/newsroom_posts/$(postId)).data.get('removedAt', '') == '';
+    }
+
+    function isValidNewsEvidence(d) {
+      return d.keys().hasAll([
+          'postId', 'ownerId', 'authorName', 'contributionType', 'sourceUrl', 'sourceTitle', 'sourceDomain',
+          'note', 'isPublic', 'createdAt'
+        ])
+        && d.keys().hasOnly([
+          'postId', 'ownerId', 'authorName', 'contributionType', 'sourceUrl', 'sourceTitle', 'sourceDomain',
+          'note', 'isPublic', 'createdAt'
+        ])
+        && isDocId(d.postId)
+        && d.ownerId is string && d.ownerId.size() >= 1 && d.ownerId.size() <= 128
+        && d.authorName is string && d.authorName.size() >= 1 && d.authorName.size() <= 80
+        && d.contributionType in ['supporting', 'correction', 'missing_context']
+        && isValidUrl(d.sourceUrl)
+        && d.sourceTitle is string && d.sourceTitle.size() >= 3 && d.sourceTitle.size() <= 140
+        && isValidDomain(d.sourceDomain)
+        && sourceMatchesDomain(d.sourceUrl, d.sourceDomain)
+        && d.note is string && d.note.size() >= 10 && d.note.size() <= 500
+        && d.isPublic is bool
+        && isValidIsoTimestamp(d.createdAt);
+    }
+
+    // A source is optional in Community posts: all three fields empty, or all three valid.
+    function isValidOptionalSource(d) {
+      return (d.sourceUrl == '' && d.sourceTitle == '' && d.sourceDomain == '')
+        || (isValidUrl(d.sourceUrl)
+          && d.sourceTitle is string && d.sourceTitle.size() >= 3 && d.sourceTitle.size() <= 140
+          && isValidDomain(d.sourceDomain)
+          && sourceMatchesDomain(d.sourceUrl, d.sourceDomain));
+    }
+
+    function isValidThread(d) {
+      return d.keys().hasAll([
+          'ownerId', 'authorName', 'kind', 'title', 'body', 'promiseId', 'sourceUrl', 'sourceTitle', 'sourceDomain',
+          'isPublic', 'createdAt'
+        ])
+        && d.keys().hasOnly([
+          'ownerId', 'authorName', 'kind', 'title', 'body', 'promiseId', 'sourceUrl', 'sourceTitle', 'sourceDomain',
+          'isPublic', 'createdAt'
+        ])
+        && d.ownerId is string && d.ownerId.size() >= 1 && d.ownerId.size() <= 128
+        && d.authorName is string && d.authorName.size() >= 1 && d.authorName.size() <= 80
+        && d.kind in ['discussion', 'question', 'observation', 'submission']
+        && d.title is string && d.title.size() >= 10 && d.title.size() <= 140
+        && d.body is string && d.body.size() >= 10 && d.body.size() <= 2000
+        && (d.promiseId == '' || isDocId(d.promiseId))
+        && isValidOptionalSource(d)
+        && d.isPublic is bool
+        && isValidIsoTimestamp(d.createdAt);
+    }
+
+    function isPublicThread(threadId) {
+      return isDocId(threadId)
+        && exists(/databases/$(database)/documents/community_threads/$(threadId))
+        && get(/databases/$(database)/documents/community_threads/$(threadId)).data.get('isPublic', false) == true
+        && get(/databases/$(database)/documents/community_threads/$(threadId)).data.get('removedAt', '') == '';
+    }
+
+    function isValidReply(d) {
+      return d.keys().hasAll([
+          'threadId', 'ownerId', 'authorName', 'body', 'sourceUrl', 'sourceTitle', 'sourceDomain', 'isPublic', 'createdAt'
+        ])
+        && d.keys().hasOnly([
+          'threadId', 'ownerId', 'authorName', 'body', 'sourceUrl', 'sourceTitle', 'sourceDomain', 'isPublic', 'createdAt'
+        ])
+        && isDocId(d.threadId)
+        && d.ownerId is string && d.ownerId.size() >= 1 && d.ownerId.size() <= 128
+        && d.authorName is string && d.authorName.size() >= 1 && d.authorName.size() <= 80
+        && d.body is string && d.body.size() >= 2 && d.body.size() <= 1500
+        && isValidOptionalSource(d)
+        && d.isPublic is bool
+        && isValidIsoTimestamp(d.createdAt);
     }
 
     match /promises/{promiseId} {
@@ -631,7 +889,7 @@ service cloud.firestore {
         && isValidSourceRating(request.resource.data)
         && request.resource.data.ownerId == request.auth.uid
         && ratingId == request.resource.data.promiseId + '_' + request.resource.data.sourceKey + '_' + request.auth.uid
-        && isPublicPromise(request.resource.data.promiseId);
+        && (isPublicPromise(request.resource.data.promiseId) || isPublicNewsPost(request.resource.data.promiseId));
       allow update: if isOwner(resource.data.ownerId)
         && isValidSourceRating(request.resource.data)
         && areImmutableFieldsUnchanged(['promiseId', 'sourceKey', 'sourceUrl', 'ownerId', 'isPublic', 'createdAt']);
@@ -653,7 +911,9 @@ service cloud.firestore {
         && exists(/databases/$(database)/documents/$(request.resource.data.itemCollection)/$(request.resource.data.itemId))
         && get(/databases/$(database)/documents/$(request.resource.data.itemCollection)/$(request.resource.data.itemId)).data.ownerId
           == request.resource.data.contributorId
-        && get(/databases/$(database)/documents/$(request.resource.data.itemCollection)/$(request.resource.data.itemId)).data.promiseId
+        // promiseId is the story the contribution belongs to: a promise, or a report for evidence on reports.
+        && get(/databases/$(database)/documents/$(request.resource.data.itemCollection)/$(request.resource.data.itemId)).data
+          .get('promiseId', get(/databases/$(database)/documents/$(request.resource.data.itemCollection)/$(request.resource.data.itemId)).data.get('postId', ''))
           == request.resource.data.promiseId
         && get(/databases/$(database)/documents/$(request.resource.data.itemCollection)/$(request.resource.data.itemId)).data.createdAt
           == request.resource.data.contributedAt;
@@ -669,6 +929,189 @@ service cloud.firestore {
         && request.resource.data.history[request.resource.data.history.size() - 1] is string
         && request.resource.data.history[request.resource.data.history.size() - 1].size() >= 5
         && request.resource.data.history[request.resource.data.history.size() - 1].size() <= 300;
+      allow delete: if false;
+    }
+
+    match /newsroom_posts/{postId} {
+      function changed() {
+        return request.resource.data.diff(resource.data).affectedKeys();
+      }
+
+      function isNewsAuthor() {
+        return isAuthenticated()
+          && (request.auth.uid == resource.data.ownerId || request.auth.uid in resource.data.coAuthorIds);
+      }
+
+      // The words and sources a report is made of.
+      function contentKeys() {
+        return [
+          'kind', 'section', 'headline', 'body', 'claim', 'claimBy', 'rating', 'sourceKinds', 'sourceUrls',
+          'sourceTitles', 'relatedPromiseIds', 'relatedPostIds', 'fromThreadId', 'breaking', 'updatedAt'
+        ];
+      }
+
+      // An invited person accepts (under their own public name) or declines, or a co-author leaves.
+      // Only their own entry moves.
+      function isTeamSelfChange() {
+        let me = request.auth.uid;
+        let before = resource.data;
+        let after = request.resource.data;
+        return after.inviteIds.toSet() == before.inviteIds.toSet().difference([me].toSet())
+          && after.inviteIds.size() == before.inviteIds.size() - (me in before.inviteIds ? 1 : 0)
+          && after.inviteNames.diff(before.inviteNames).affectedKeys().hasOnly([me])
+          && !(me in after.inviteNames)
+          && after.coAuthorNames.diff(before.coAuthorNames).affectedKeys().hasOnly([me])
+          && (
+            (me in before.inviteIds
+              && after.coAuthorIds == before.coAuthorIds.concat([me])
+              && after.coAuthorNames[me] is string
+              && after.coAuthorNames[me].matches('^[^\n]{1,80}$'))
+            || (!(me in after.coAuthorIds)
+              && !(me in after.coAuthorNames)
+              && after.coAuthorIds.toSet() == before.coAuthorIds.toSet().difference([me].toSet())
+              && after.coAuthorIds.size() == before.coAuthorIds.size() - (me in before.coAuthorIds ? 1 : 0))
+          );
+      }
+
+      allow get: if resource.data.isPublic == true
+        || (isAuthenticated()
+          && (request.auth.uid == resource.data.ownerId
+            || request.auth.uid in resource.data.coAuthorIds
+            || request.auth.uid in resource.data.inviteIds))
+        || isModerator();
+      allow list: if resource.data.isPublic == true
+        || (isAuthenticated() && request.auth.uid == resource.data.ownerId)
+        || (isAuthenticated() && request.auth.uid in resource.data.coAuthorIds)
+        || (isAuthenticated() && request.auth.uid in resource.data.inviteIds)
+        || (isModerator() && resource.data.status == 'in_review');
+
+      allow create: if isAuthenticated() && isValidNewDraft(request.resource.data, postId);
+
+      allow update: if
+        // Authors edit a draft, or one a moderator returned for changes.
+        (isNewsAuthor()
+          && resource.data.status in ['draft', 'returned']
+          && changed().hasOnly(contentKeys())
+          && isValidNewsContent(request.resource.data, postId))
+        // The owner invites people, takes an invitation back, or removes a co-author, before review.
+        || (isOwner(resource.data.ownerId)
+          && resource.data.status in ['draft', 'returned']
+          && changed().hasOnly(['coAuthorIds', 'coAuthorNames', 'inviteIds', 'inviteNames', 'updatedAt'])
+          && request.resource.data.coAuthorIds.toSet().difference(resource.data.coAuthorIds.toSet()).size() == 0
+          && isValidTeam(request.resource.data)
+          && isValidIsoTimestamp(request.resource.data.updatedAt))
+        // An invited person accepts or declines; a co-author leaves. Not once it's published.
+        || (isAuthenticated()
+          && resource.data.status in ['draft', 'returned', 'in_review']
+          && (request.auth.uid in resource.data.inviteIds || request.auth.uid in resource.data.coAuthorIds)
+          && changed().hasOnly(['coAuthorIds', 'coAuthorNames', 'inviteIds', 'inviteNames'])
+          && isTeamSelfChange())
+        // Submit for review. The report must be complete and have sources.
+        || (isNewsAuthor()
+          && resource.data.status in ['draft', 'returned']
+          && request.resource.data.status == 'in_review'
+          && changed().hasOnly(contentKeys().concat(['status', 'history']))
+          && newsHistoryAdds('submitted')
+          && isValidNewsContent(request.resource.data, postId)
+          && isNewsReady(request.resource.data))
+        // Take it back out of review to keep working on it.
+        || (isNewsAuthor()
+          && resource.data.status == 'in_review'
+          && request.resource.data.status == 'draft'
+          && changed().hasOnly(['status', 'history', 'updatedAt'])
+          && newsHistoryAdds('withdrawn')
+          && isValidIsoTimestamp(request.resource.data.updatedAt))
+        // A moderator publishes, returns or declines a report in review, with a written reason. Never their own.
+        || (isModerator()
+          && request.auth.uid != resource.data.ownerId
+          && !(request.auth.uid in resource.data.coAuthorIds)
+          && resource.data.status == 'in_review'
+          && request.resource.data.status in ['published', 'returned', 'declined']
+          && changed().hasOnly(['status', 'isPublic', 'publishedAt', 'reviewedBy', 'reviewNote', 'reviewedAt', 'history'])
+          && request.resource.data.isPublic == (request.resource.data.status == 'published')
+          && request.resource.data.reviewedBy == request.auth.uid
+          && request.resource.data.reviewNote is string
+          && request.resource.data.reviewNote.size() >= 10 && request.resource.data.reviewNote.size() <= 500
+          && isValidIsoTimestamp(request.resource.data.reviewedAt)
+          && request.resource.data.publishedAt
+            == (request.resource.data.status == 'published' ? request.resource.data.reviewedAt : '')
+          && newsHistoryAdds(request.resource.data.status)
+          && newsHistoryNote() == request.resource.data.reviewNote)
+        // Authors revise a published report. The text it replaces is kept, exactly, with a note.
+        || (isNewsAuthor()
+          && isNotRemoved()
+          && resource.data.status == 'published'
+          && changed().hasOnly([
+            'headline', 'body', 'claim', 'claimBy', 'rating', 'sourceKinds', 'sourceUrls', 'sourceTitles',
+            'relatedPromiseIds', 'relatedPostIds', 'breaking', 'updatedAt', 'revisionCount', 'previousVersions',
+            'history'
+          ])
+          && request.resource.data.revisionCount == resource.data.revisionCount + 1
+          && request.resource.data.revisionCount <= 16
+          && request.resource.data.previousVersions == resource.data.previousVersions.concat([{
+            'headline': resource.data.headline,
+            'body': resource.data.body,
+            'claim': resource.data.claim,
+            'claimBy': resource.data.claimBy,
+            'rating': resource.data.rating,
+            'sourceKinds': resource.data.sourceKinds,
+            'sourceUrls': resource.data.sourceUrls,
+            'sourceTitles': resource.data.sourceTitles,
+            'savedAt': resource.data.updatedAt
+          }])
+          && newsHistoryAdds('revised')
+          && newsHistoryNote().size() >= 5
+          && isValidNewsContent(request.resource.data, postId)
+          && isNewsReady(request.resource.data))
+        // Authors and moderators add public corrections. Corrections can't be changed or taken out.
+        || ((isNewsAuthor() || isModerator())
+          && isNotRemoved()
+          && resource.data.status == 'published'
+          && changed().hasOnly(['corrections', 'history'])
+          && request.resource.data.corrections.size() == resource.data.corrections.size() + 1
+          && request.resource.data.corrections.size() <= 30
+          && (resource.data.corrections.size() == 0
+            || request.resource.data.corrections[0:resource.data.corrections.size()] == resource.data.corrections)
+          && isValidNewsCorrection(request.resource.data.corrections[resource.data.corrections.size()])
+          && newsHistoryAdds('corrected'))
+        // Take a published report out of the Newsroom. It stays in the archive, marked as removed.
+        || (resource.data.status == 'published' && isRemoval(resource.data.ownerId));
+
+      // Only unpublished work can be thrown away. Anything that was published stays.
+      allow delete: if isOwner(resource.data.ownerId)
+        && resource.data.status in ['draft', 'returned', 'declined'];
+    }
+
+    match /newsroom_evidence/{evidenceId} {
+      allow get, list: if resource.data.isPublic == true;
+      allow create: if isAuthenticated()
+        && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.isPublic == true
+        && isValidNewsEvidence(request.resource.data)
+        && isPublicNewsPost(request.resource.data.postId);
+      allow update: if isRemoval(resource.data.ownerId);
+      allow delete: if false;
+    }
+
+    match /community_threads/{threadId} {
+      allow get, list: if resource.data.isPublic == true;
+      allow create: if isAuthenticated()
+        && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.isPublic == true
+        && isValidThread(request.resource.data)
+        && (request.resource.data.promiseId == '' || isPublicPromise(request.resource.data.promiseId));
+      allow update: if isRemoval(resource.data.ownerId);
+      allow delete: if false;
+    }
+
+    match /community_replies/{replyId} {
+      allow get, list: if resource.data.isPublic == true;
+      allow create: if isAuthenticated()
+        && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.isPublic == true
+        && isValidReply(request.resource.data)
+        && isPublicThread(request.resource.data.threadId);
+      allow update: if isRemoval(resource.data.ownerId);
       allow delete: if false;
     }
 

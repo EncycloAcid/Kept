@@ -50,6 +50,7 @@ import com.kept.civic.data.Perspective
 import com.kept.civic.data.SourceAssessment
 import com.kept.civic.model.ActorRoleType
 import com.kept.civic.model.CivicPromise
+import com.kept.civic.model.NewsPost
 import com.kept.civic.model.CommunityInvestigation
 import com.kept.civic.model.InvestigationType
 import com.kept.civic.model.PoliticianRecord
@@ -126,6 +127,11 @@ fun StoryScreen(
     profileWords: List<PoliticianRecord> = emptyList(),
     /** Opens this promise's Kept Archive record: then and now, removed items included. */
     onOpenArchiveRecord: () -> Unit = {},
+    /** Published Newsroom reports linked to this story. */
+    reports: List<NewsPost> = emptyList(),
+    onOpenReport: (String) -> Unit = {},
+    /** Starts a Community discussion about this story. Null hides the option. */
+    onDiscuss: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val isSignedIn = currentUserId != null
@@ -216,6 +222,9 @@ fun StoryScreen(
                             onOpenSource = { showSource(promise.sourceUrl) },
                             onOpenRelatedStory = onOpenRelatedStory,
                             onOpenArchiveRecord = onOpenArchiveRecord,
+                            reports = reports,
+                            onOpenReport = onOpenReport,
+                            onDiscuss = onDiscuss,
                         )
 
                         StoryTab.TIMELINE -> {
@@ -535,6 +544,9 @@ private fun OverviewTab(
     onOpenSource: () -> Unit,
     onOpenRelatedStory: (String) -> Unit,
     onOpenArchiveRecord: () -> Unit,
+    reports: List<NewsPost>,
+    onOpenReport: (String) -> Unit,
+    onDiscuss: (() -> Unit)?,
 ) {
     Text(
         text = promise.details,
@@ -568,6 +580,21 @@ private fun OverviewTab(
         subtitle = "What was promised, everything since, and where it stands",
         onClick = onOpenArchiveRecord,
     )
+    if (onDiscuss != null) {
+        NavRow(
+            icon = KeptIcon.MESSAGES,
+            title = "Discuss in Kept Community",
+            subtitle = "Ask a question, share what you've seen, or bring a lead",
+            onClick = onDiscuss,
+        )
+    }
+    if (reports.isNotEmpty()) {
+        Spacer(Modifier.height(KeptSpace.s))
+        SectionHeader("In the Newsroom")
+        reports.take(5).forEach { report ->
+            NewsCard(report, onClick = { onOpenReport(report.id) })
+        }
+    }
     if (relatedStories.isNotEmpty()) {
         Spacer(Modifier.height(KeptSpace.s))
         SectionHeader("Related")

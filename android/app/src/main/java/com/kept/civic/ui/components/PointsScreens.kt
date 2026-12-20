@@ -36,6 +36,7 @@ import com.kept.civic.model.ContributionReview
 import com.kept.civic.model.Reputation
 import com.kept.civic.model.ReputationScores
 import com.kept.civic.model.ResearchDepth
+import com.kept.civic.model.NewsPost
 import com.kept.civic.model.ReviewItem
 import com.kept.civic.model.ReviewOutcome
 import com.kept.civic.model.ReviewedCollection
@@ -264,8 +265,11 @@ fun ReviewQueueScreen(
     onReview: (ReviewItem) -> Unit,
     onOpenSource: (String) -> Unit,
     onBack: () -> Unit,
+    reports: List<NewsPost> = emptyList(),
+    onOpenReport: (String) -> Unit = {},
+    initialTab: Int = 0,
 ) {
-    var tab by remember { mutableStateOf(0) }
+    var tab by remember(initialTab) { mutableStateOf(initialTab) }
     FullScreenPage(onBack = onBack) {
         LazyColumn(Modifier.fillMaxSize()) {
             item {
@@ -282,15 +286,33 @@ fun ReviewQueueScreen(
             }
             item {
                 PillTabs(
-                    labels = listOf("To review ${pending.size}", "Decided ${decided.size}"),
+                    labels = listOf("To review ${pending.size}", "Reports ${reports.size}", "Decided ${decided.size}"),
                     selectedIndex = tab,
                     onSelect = { tab = it },
                     modifier = Modifier.padding(top = KeptSpace.l, bottom = KeptSpace.s),
                 )
             }
-            val rows: List<Pair<ReviewItem, ContributionReview?>> =
-                if (tab == 0) pending.map { it to null } else decided
-            if (rows.isEmpty()) {
+            if (tab == 1) {
+                item {
+                    MetaText(
+                        "Newsroom reports waiting for a decision. You can't review one you wrote or co-wrote.",
+                        maxLines = 2,
+                        modifier = Modifier.padding(horizontal = KeptSpace.screen, vertical = KeptSpace.s),
+                    )
+                }
+                if (reports.isEmpty()) {
+                    item { EmptyNote("No reports waiting.", modifier = Modifier.padding(horizontal = KeptSpace.screen, vertical = KeptSpace.m)) }
+                }
+                items(reports, key = { "news:${it.id}" }) { post ->
+                    NewsCard(post, onClick = { onOpenReport(post.id) }, modifier = Modifier.padding(horizontal = KeptSpace.screen, vertical = 6.dp))
+                }
+            }
+            val rows: List<Pair<ReviewItem, ContributionReview?>> = when (tab) {
+                0 -> pending.map { it to null }
+                1 -> emptyList()
+                else -> decided
+            }
+            if (rows.isEmpty() && tab != 1) {
                 item {
                     EmptyNote(
                         if (tab == 0) "Nothing waiting. New contributions show up here." else "No decisions yet.",

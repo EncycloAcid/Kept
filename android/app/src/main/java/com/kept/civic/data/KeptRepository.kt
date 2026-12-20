@@ -824,9 +824,13 @@ enum class ArchivedCollection(val path: String) {
     STORY_RECORDS("story_records"),
     INVESTIGATIONS("investigations"),
     POLITICIAN_RECORDS("politician_records"),
+    NEWSROOM_POSTS("newsroom_posts"),
+    NEWSROOM_EVIDENCE("newsroom_evidence"),
+    COMMUNITY_THREADS("community_threads"),
+    COMMUNITY_REPLIES("community_replies"),
 }
 
-private fun DocumentSnapshot.removal(): Removal? {
+internal fun DocumentSnapshot.removal(): Removal? {
     val at = getString("removedAt").orEmpty()
     if (at.isBlank()) return null
     return Removal(at = at, by = getString("removedBy").orEmpty(), reason = getString("removalReason").orEmpty())

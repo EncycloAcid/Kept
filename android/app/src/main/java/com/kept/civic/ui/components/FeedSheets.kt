@@ -130,6 +130,7 @@ fun AccountSheet(
     isModerator: Boolean = false,
     queueCount: Int = 0,
     onOpenQueue: () -> Unit = {},
+    onOpenPublicPage: (() -> Unit)? = null,
 ) {
     KeptSheet(onDismiss = onDismiss) {
         if (userName == null) {
@@ -154,6 +155,9 @@ fun AccountSheet(
                     label = "Kept Points · $points",
                     onClick = { onOpenPoints(); onDismiss() },
                 )
+                if (onOpenPublicPage != null) {
+                    MenuRow(KeptIcon.USER, "Your public page", onClick = { onOpenPublicPage(); onDismiss() })
+                }
                 if (isModerator) {
                     MenuRow(
                         leading = { LucideCheckIcon(tint = KeptColors.InkPrimary, playOnAppear = true, modifier = Modifier.size(22.dp)) },
